@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.dart_tool/
+build/
+node_modules/
+.idea/
+.vscode/
+*.log
+*.db
+
+/docs/RUVO_SMS_AUTH_SOURCE.txt
+/mobile/black_delivery_app/analyze_log.txt
