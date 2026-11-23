@@ -34,7 +34,7 @@ async def request_otp(
     if len(full_name) < 3:
         raise HTTPException(400, "Enter your full name.")
 
-    if role not in ("customer", "driver"):
+    if role not in ("customer", "driver", "seller"):
         raise HTTPException(400, "Invalid account role.")
 
     if not phone.startswith("947") or len(phone) != 11:
@@ -47,7 +47,11 @@ async def request_otp(
         select(User).where(User.phone == phone)
     )
 
-    if existing_user:
+    if existing_user and (
+        existing_user.role != role
+        or not existing_user.is_active
+        or not existing_user.is_phone_verified
+    ):
         raise HTTPException(
             409,
             "This phone number is already registered."
@@ -203,7 +207,11 @@ def verify_registration_otp(
         select(User).where(User.phone == phone)
     )
 
-    if existing_user:
+    if existing_user and (
+        existing_user.role != record.role
+        or not existing_user.is_active
+        or not existing_user.is_phone_verified
+    ):
         db.delete(record)
         db.commit()
 
@@ -212,15 +220,16 @@ def verify_registration_otp(
             "This phone number is already registered."
         )
 
-    user = User(
-        full_name=record.full_name,
-        phone=record.phone,
-        role=record.role,
-        is_phone_verified=True,
-        is_active=True,
-    )
-
-    db.add(user)
+    user = existing_user
+    if user is None:
+        user = User(
+            full_name=record.full_name,
+            phone=record.phone,
+            role=record.role,
+            is_phone_verified=True,
+            is_active=True,
+        )
+        db.add(user)
     db.delete(record)
 
     try:
@@ -250,10 +259,11 @@ def verify_registration_otp(
 
     return {
         "success": True,
-        "message": "Phone verified and account created successfully.",
+        "message": "Phone verified successfully.",
         "access_token": token,
         "token_type": "bearer",
         "user_id": user.id,
+        "full_name": user.full_name,
         "role": user.role,
         "phone_verified": True,
     }
