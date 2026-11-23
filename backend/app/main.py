@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -11,6 +12,7 @@ from app.models import User, OTPVerification
 from app.api.auth import router as auth_router
 from app.api.availability import router as availability_router
 from app.api.delivery import router as delivery_router
+from app.api.food import router as food_router
 
 
 @asynccontextmanager
@@ -31,9 +33,24 @@ app = FastAPI(
 )
 
 
+local_web_origin = (
+    r"http://(?:localhost|127\.0\.0\.1)(?::[0-9]+)?"
+    if settings.app_env == "development"
+    else None
+)
+if settings.web_app_origin or local_web_origin:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[settings.web_app_origin] if settings.web_app_origin else [],
+        allow_origin_regex=local_web_origin,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
 app.include_router(auth_router)
 app.include_router(availability_router)
 app.include_router(delivery_router)
+app.include_router(food_router)
 
 
 @app.get("/")

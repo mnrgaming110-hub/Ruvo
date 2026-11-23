@@ -5,6 +5,7 @@ class Settings(BaseSettings):
     app_name: str = "RUVO"
     app_env: str = "development"
     app_debug: bool = True
+    web_app_origin: str = ""
 
     db_host: str = "localhost"
     db_port: int = 5432

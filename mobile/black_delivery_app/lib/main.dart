@@ -1,6 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+
+import 'food_marketplace.dart';
+import 'marketplace_device.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -99,6 +105,7 @@ class BrandLogo extends StatelessWidget {
 enum UserRole {
   customer,
   driver,
+  seller,
 }
 
 // =====================================================
@@ -295,6 +302,15 @@ class WelcomeScreen extends StatelessWidget {
                       ),
                     ),
 
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () => openRegistration(context, UserRole.seller),
+                        icon: const Icon(Icons.storefront),
+                        label: const Text('Sell on RUVO'),
+                      ),
+                    ),
                     const SizedBox(height: 25),
 
                     const Row(
@@ -554,26 +570,34 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     super.dispose();
   }
 
-  void continueRegistration() {
-    if (!formKey.currentState!.validate()) return;
+  bool sendingCode = false;
 
-    if (isDriver) {
-      Navigator.pushReplacement(
+  Future<void> continueRegistration() async {
+    if (sendingCode || !formKey.currentState!.validate()) return;
+    final name = nameController.text.trim();
+    final phone = '94${phoneController.text.trim()}';
+    setState(() => sendingCode = true);
+    try {
+      final resendAfter = await requestRegistrationCode(name, phone, widget.role);
+      if (!mounted) return;
+      await Navigator.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => DriverDashboard(
-            driverName: nameController.text.trim(),
+        MaterialPageRoute<void>(
+          builder: (_) => RegistrationCodeScreen(
+            name: name,
+            phone: phone,
+            role: widget.role,
+            resendAfter: resendAfter,
           ),
         ),
       );
-    } else {
+    } on RegistrationApiException catch (error) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Details validated. OTP authentication integration is next.',
-          ),
-        ),
+        SnackBar(content: Text(error.message)),
       );
+    } finally {
+      if (mounted) setState(() => sendingCode = false);
     }
   }
 
@@ -606,9 +630,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                 const SizedBox(height: 25),
 
                 Text(
-                  isDriver
-                      ? 'Become a delivery partner'
-                      : 'Create your account',
+                  switch (widget.role) {
+                    UserRole.driver => 'Become a delivery partner',
+                    UserRole.seller => 'Open your seller account',
+                    UserRole.customer => 'Create your account',
+                  },
                   style: const TextStyle(
                     fontSize: 25,
                     fontWeight: FontWeight.w900,
@@ -669,7 +695,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   validator: (value) {
                     final phone = value?.trim() ?? '';
 
-                    if (!RegExp(r'^[1-9][0-9]{8}$')
+                    if (!RegExp(r'^7[0-9]{8}$')
                         .hasMatch(phone)) {
                       return 'Enter a valid 9-digit number';
                     }
@@ -684,8 +710,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   width: double.infinity,
                   height: 55,
                   child: FilledButton(
-                    onPressed: continueRegistration,
-                    child: const Text('CONTINUE'),
+                    onPressed: sendingCode ? null : continueRegistration,
+                    child: Text(sendingCode ? 'REQUESTING CODE…' : 'CONTINUE'),
                   ),
                 ),
               ],
@@ -711,6 +737,414 @@ enum DriverStatus {
 // =====================================================
 // AVAILABILITY CONTROLLER
 // =====================================================
+
+class RegistrationApiException implements Exception {
+  final String message;
+
+  const RegistrationApiException(this.message);
+}
+
+Uri ruvoUri(String path) {
+  const configuredUrl = String.fromEnvironment('RUVO_API_URL');
+  final localWeb = kIsWeb &&
+      (Uri.base.host == 'localhost' || Uri.base.host == '127.0.0.1');
+  final baseUrl = configuredUrl.isNotEmpty
+      ? configuredUrl
+      : localWeb
+          ? 'http://${Uri.base.host}:8000'
+          : '';
+  if (baseUrl.isEmpty) {
+    throw const RegistrationApiException('The RUVO server is not configured.');
+  }
+  return Uri.parse('${baseUrl.replaceFirst(RegExp(r'/+$'), '')}$path');
+}
+
+Future<Map<String, dynamic>> ruvoRequest(
+  String path, {
+  Map<String, Object?>? body,
+  String? token,
+  String failureMessage = 'RUVO could not complete the request. Try again shortly.',
+}) async {
+  try {
+    final uri = ruvoUri(path);
+    final headers = {
+      if (body != null) 'Content-Type': 'application/json',
+      if (token != null) 'Authorization': 'Bearer $token',
+    };
+    final request = body == null
+        ? http.get(uri, headers: headers)
+        : http.post(uri, headers: headers, body: jsonEncode(body));
+    final response = await request.timeout(const Duration(seconds: 35));
+    final data = jsonDecode(response.body);
+    if (data is Map<String, dynamic>) {
+      if (response.statusCode == 200 && data['success'] == true) return data;
+      if (data['detail'] case final String message when response.statusCode < 500) {
+        throw RegistrationApiException(message);
+      }
+    }
+  } on TimeoutException {
+    throw const RegistrationApiException('RUVO took too long to respond. Try again.');
+  } on http.ClientException {
+    throw const RegistrationApiException('Cannot reach the RUVO server. Try again shortly.');
+  } on FormatException {
+    throw const RegistrationApiException('RUVO returned an unexpected response.');
+  }
+  throw RegistrationApiException(failureMessage);
+}
+
+Future<Map<String, dynamic>> postRegistration(
+  String action,
+  Map<String, String> body,
+) => ruvoRequest(
+  '/api/auth/$action',
+  body: body,
+  failureMessage: 'RUVO could not complete verification. Try again shortly.',
+);
+
+Future<int> requestRegistrationCode(String name, String phone, UserRole role) async {
+  final response = await postRegistration('request-otp', {
+    'full_name': name,
+    'phone': phone,
+    'role': role.name,
+  });
+  final delay = response['resend_after_seconds'];
+  return delay is int && delay > 0 ? delay : 60;
+}
+
+class CustomerDashboard extends StatefulWidget {
+  const CustomerDashboard({super.key, required this.name, required this.token});
+
+  final String name;
+  final String token;
+
+  @override
+  State<CustomerDashboard> createState() => _CustomerDashboardState();
+}
+
+class _CustomerDashboardState extends State<CustomerDashboard> {
+  late Future<List<Map<String, dynamic>>> deliveries = loadDeliveries();
+
+  Future<List<Map<String, dynamic>>> loadDeliveries() async {
+    final response = await ruvoRequest('/api/deliveries/my', token: widget.token);
+    return (response['requests'] as List).cast<Map<String, dynamic>>();
+  }
+
+  void refresh() => setState(() => deliveries = loadDeliveries());
+
+  Future<void> startDelivery() async {
+    final created = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => DeliveryForm(token: widget.token)),
+    );
+    if (mounted && created == true) refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('RUVO'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh deliveries',
+            onPressed: refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text('Welcome, ${widget.name}',
+              style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: startDelivery,
+            icon: const Icon(Icons.delivery_dining),
+            label: const Text('Start a delivery'),
+          ),
+          const SizedBox(height: 24),
+          Text('My deliveries', style: Theme.of(context).textTheme.titleLarge),
+          FutureBuilder<List<Map<String, dynamic>>>(
+            future: deliveries,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              if (snapshot.hasError) {
+                return TextButton(
+                  onPressed: refresh,
+                  child: const Text('Could not load deliveries. Try again'),
+                );
+              }
+              final requests = snapshot.data ?? [];
+              if (requests.isEmpty) return const Text('No deliveries yet.');
+              return Column(
+                children: [
+                  for (final request in requests)
+                    Card(
+                      child: ListTile(
+                        title: Text('${request['pickup_address']} → ${request['destination_address']}'),
+                        subtitle: Text('Status: ${request['status']}'),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class DeliveryForm extends StatefulWidget {
+  const DeliveryForm({super.key, required this.token});
+
+  final String token;
+
+  @override
+  State<DeliveryForm> createState() => _DeliveryFormState();
+}
+
+class _DeliveryFormState extends State<DeliveryForm> {
+  final formKey = GlobalKey<FormState>();
+  final payload = <String, Object?>{};
+  bool submitting = false;
+
+  Widget addressField(String key, String label) => TextFormField(
+    decoration: InputDecoration(labelText: label),
+    textCapitalization: TextCapitalization.sentences,
+    maxLength: 500,
+    validator: (value) => (value?.trim().length ?? 0) < 3
+        ? 'Enter an address.'
+        : null,
+    onSaved: (value) => payload[key] = value!.trim(),
+  );
+
+  Widget pinField(String key, String label) {
+    final latitude = payload['${key}_latitude'] as double?;
+    final longitude = payload['${key}_longitude'] as double?;
+    return OutlinedButton.icon(
+      icon: const Icon(Icons.location_on_outlined),
+      label: Text(latitude == null ? 'Set $label pin' : 'Adjust $label pin'),
+      onPressed: () async {
+        final pin = await pickFoodLocation(context, latitude, longitude);
+        if (!mounted || pin == null) return;
+        setState(() {
+          payload['${key}_latitude'] = pin['latitude'];
+          payload['${key}_longitude'] = pin['longitude'];
+        });
+      },
+    );
+  }
+
+  Future<void> submit() async {
+    if (submitting || !formKey.currentState!.validate()) return;
+    if (payload['pickup_latitude'] == null || payload['destination_latitude'] == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Set a pickup and destination pin.')),
+      );
+      return;
+    }
+    formKey.currentState!.save();
+    setState(() => submitting = true);
+    try {
+      await ruvoRequest('/api/deliveries', body: payload, token: widget.token);
+      if (mounted) Navigator.pop(context, true);
+    } on RegistrationApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Start a delivery')),
+    body: Form(
+      key: formKey,
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const Text('Enter each address and select its location on the map.'),
+          addressField('pickup_address', 'Pickup address'),
+          pinField('pickup', 'pickup'),
+          const SizedBox(height: 16),
+          addressField('destination_address', 'Destination address'),
+          pinField('destination', 'destination'),
+          const SizedBox(height: 16),
+          TextFormField(
+            decoration: const InputDecoration(labelText: 'Delivery instructions (optional)'),
+            maxLength: 2000,
+            maxLines: 3,
+            onSaved: (value) => payload['instructions'] = value?.trim(),
+          ),
+          FilledButton(
+            onPressed: submitting ? null : submit,
+            child: Text(submitting ? 'Submitting…' : 'Request delivery'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class RegistrationCodeScreen extends StatefulWidget {
+  final String name;
+  final String phone;
+  final UserRole role;
+  final int resendAfter;
+
+  const RegistrationCodeScreen({
+    super.key,
+    required this.name,
+    required this.phone,
+    required this.role,
+    required this.resendAfter,
+  });
+
+  @override
+  State<RegistrationCodeScreen> createState() => _RegistrationCodeScreenState();
+}
+
+class _RegistrationCodeScreenState extends State<RegistrationCodeScreen> {
+  final codeController = TextEditingController();
+  Timer? resendTimer;
+  bool canResend = false;
+  bool busy = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    startResendTimer(widget.resendAfter);
+  }
+
+  void startResendTimer(int seconds) {
+    resendTimer?.cancel();
+    canResend = false;
+    resendTimer = Timer(Duration(seconds: seconds), () {
+      if (mounted) setState(() => canResend = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    resendTimer?.cancel();
+    codeController.dispose();
+    super.dispose();
+  }
+
+  Future<void> verify() async {
+    if (!RegExp(r'^[0-9]{6}$').hasMatch(codeController.text)) {
+      setState(() => error = 'Enter the 6-digit code.');
+      return;
+    }
+    await submit(() async {
+      final response = await postRegistration('verify-otp', {
+        'phone': widget.phone,
+        'otp': codeController.text,
+      });
+      final token = response['access_token'];
+      if (response['role'] != widget.role.name ||
+          token is! String ||
+          token.isEmpty) {
+        throw const RegistrationApiException('RUVO returned an incomplete verification.');
+      }
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute<void>(
+          builder: (routeContext) {
+            final name = response['full_name'] as String? ?? widget.name;
+            return switch (widget.role) {
+              UserRole.driver => DriverDashboard(driverName: name, token: token),
+              UserRole.seller => FoodSellerScreen(
+                token: token,
+                request: ruvoRequest,
+                pickPhoto: pickDishPhoto,
+              ),
+              UserRole.customer => FoodBuyerScreen(
+                token: token,
+                request: ruvoRequest,
+                locate: locateForFoodOrder,
+                pickLocation: pickFoodLocation,
+                resolvePhotoPath: (path) => ruvoUri(path).toString(),
+                onParcelDelivery: () => Navigator.push(
+                  routeContext,
+                  MaterialPageRoute<void>(
+                    builder: (_) => CustomerDashboard(name: name, token: token),
+                  ),
+                ),
+              ),
+            };
+          },
+        ),
+        (route) => route.isFirst,
+      );
+    });
+  }
+
+  Future<void> resend() => submit(() async {
+        final delay = await requestRegistrationCode(widget.name, widget.phone, widget.role);
+        if (!mounted) return;
+        codeController.clear();
+        startResendTimer(delay);
+      });
+
+  Future<void> submit(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await action();
+    } on RegistrationApiException catch (failure) {
+      if (mounted) setState(() => error = failure.message);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Verify your phone')),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              Text('Enter the 6-digit code sent to +${widget.phone}.'),
+              const SizedBox(height: 16),
+              TextField(
+                controller: codeController,
+                keyboardType: TextInputType.number,
+                autofillHints: const [AutofillHints.oneTimeCode],
+                maxLength: 6,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(labelText: 'Verification code', errorText: error),
+              ),
+              FilledButton(
+                onPressed: busy ? null : verify,
+                child: const Text('VERIFY'),
+              ),
+              TextButton(
+                onPressed: canResend && !busy ? resend : null,
+                child: const Text('Resend code'),
+              ),
+            ],
+          ),
+        ),
+      );
+}
 
 class AvailabilityController extends ChangeNotifier {
   DriverStatus status = DriverStatus.available;
@@ -873,10 +1307,12 @@ class AvailabilityController extends ChangeNotifier {
 
 class DriverDashboard extends StatefulWidget {
   final String driverName;
+  final String? token;
 
   const DriverDashboard({
     super.key,
     required this.driverName,
+    this.token,
   });
 
   @override
@@ -916,6 +1352,18 @@ class _DriverDashboardState extends State<DriverDashboard> {
       backgroundColor: const Color(0xFFF8F8F8),
       appBar: AppBar(
         title: const BrandLogo(size: 38),
+        actions: [
+          if (widget.token case final token?)
+            IconButton(
+              tooltip: 'Food deliveries',
+              icon: const Icon(Icons.delivery_dining),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => DriverFoodOrders(token: token),
+                ),
+              ),
+            ),
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -1075,6 +1523,121 @@ class _DriverDashboardState extends State<DriverDashboard> {
       ),
     );
   }
+}
+
+class DriverFoodOrders extends StatefulWidget {
+  const DriverFoodOrders({super.key, required this.token});
+
+  final String token;
+
+  @override
+  State<DriverFoodOrders> createState() => _DriverFoodOrdersState();
+}
+
+class _DriverFoodOrdersState extends State<DriverFoodOrders> {
+  late Future<Map<String, dynamic>> orders = loadOrders();
+  bool updating = false;
+
+  Future<Map<String, dynamic>> loadOrders() =>
+      ruvoRequest('/api/food/driver/orders', token: widget.token);
+
+  void refresh() => setState(() => orders = loadOrders());
+
+  Future<void> updateOrder(int id, String status) async {
+    if (updating) return;
+    setState(() => updating = true);
+    try {
+      await ruvoRequest(
+        '/api/food/driver/orders/$id/status',
+        token: widget.token,
+        body: {'status': status},
+      );
+    } on RegistrationApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          updating = false;
+          orders = loadOrders();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Food deliveries'),
+      actions: [
+        IconButton(
+          onPressed: updating ? null : refresh,
+          tooltip: 'Refresh orders',
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    body: FutureBuilder<Map<String, dynamic>>(
+      future: orders,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(
+            child: TextButton(onPressed: refresh, child: const Text('Try again')),
+          );
+        }
+        final items = snapshot.data?['orders'] as List? ?? [];
+        if (items.isEmpty) {
+          return const Center(child: Text('No food deliveries ready yet.'));
+        }
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            for (final order in items)
+              Card(
+                child: ListTile(
+                  title: Text('Order #${order['id']} · ${order['seller_name']}'),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        order['status'] == 'ready'
+                            ? 'Pickup: ${order['pickup_address']}'
+                            : 'Deliver to: ${order['address']}',
+                      ),
+                      if (order['latitude'] case final num latitude)
+                        if (order['longitude'] case final num longitude)
+                          TextButton(
+                            onPressed: () => showFoodLocation(
+                              context, latitude.toDouble(), longitude.toDouble(),
+                            ),
+                            child: const Text('View delivery pin'),
+                          ),
+                    ],
+                  ),
+                  trailing: FilledButton(
+                    onPressed: updating
+                        ? null
+                        : () => updateOrder(
+                            order['id'] as int,
+                            order['status'] == 'ready' ? 'picked_up' : 'delivered',
+                          ),
+                    child: Text(
+                      order['status'] == 'ready' ? 'Pick up' : 'Delivered',
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
 }
 
 // =====================================================

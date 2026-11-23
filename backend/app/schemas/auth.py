@@ -11,7 +11,7 @@ class OTPRequest(BaseModel):
         max_length=12,
     )
 
-    role: Literal["customer", "driver"]
+    role: Literal["customer", "driver", "seller"]
 
     @field_validator("full_name")
     @classmethod

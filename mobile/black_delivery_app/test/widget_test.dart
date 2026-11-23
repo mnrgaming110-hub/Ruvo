@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:black_delivery_app/main.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   Future<void> configurePhoneScreen(WidgetTester tester) async {
@@ -63,5 +64,25 @@ void main() {
       find.text('Become a delivery partner'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('OTP verification requires a six-digit code', (tester) async {
+    await configurePhoneScreen(tester);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: RegistrationCodeScreen(
+          name: 'Test Customer',
+          phone: '94700000000',
+          role: UserRole.customer,
+          resendAfter: 60,
+        ),
+      ),
+    );
+    expect(find.text('Verify your phone'), findsOneWidget);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Resend code')).onPressed, isNull);
+    await tester.tap(find.text('VERIFY'));
+    await tester.pump();
+    expect(find.text('Enter the 6-digit code.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
