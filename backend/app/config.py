@@ -1,3 +1,4 @@
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +32,9 @@ class Settings(BaseSettings):
     textbee_api_key: str = ""
     textbee_device_id: str = ""
     textbee_api_url: str = "https://api.textbee.dev/api/v1"
+
+    openai_api_key: SecretStr = SecretStr("")
+    openai_translation_model: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",

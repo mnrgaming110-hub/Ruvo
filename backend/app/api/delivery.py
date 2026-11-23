@@ -14,7 +14,15 @@ from app.config import settings
 from app.database import SessionLocal
 from app.models.user import User
 from app.models.delivery import DeliveryRequest
-from app.schemas.delivery import DeliveryRequestCreate
+from app.schemas.delivery import (
+    DeliveryInstructionTranslationRequest,
+    DeliveryInstructionTranslationResponse,
+    DeliveryRequestCreate,
+)
+from app.services.translation import (
+    TranslationUnavailable,
+    translate_delivery_instructions,
+)
 
 
 router = APIRouter(
@@ -159,3 +167,35 @@ def get_my_delivery_requests(
             for item in requests
         ],
     }
+
+
+@router.post(
+    "/{request_id}/instructions/translate",
+    response_model=DeliveryInstructionTranslationResponse,
+)
+def translate_instructions(
+    request_id: int,
+    data: DeliveryInstructionTranslationRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    request = db.get(DeliveryRequest, request_id)
+    if request is None or not (
+        (user.role == "customer" and request.customer_id == user.id)
+        or (user.role == "driver" and request.driver_id == user.id)
+    ):
+        raise HTTPException(status_code=404, detail="Delivery request not found.")
+
+    original = request.instructions
+    if not original or not original.strip():
+        raise HTTPException(status_code=404, detail="No delivery instructions to translate.")
+
+    try:
+        translation = translate_delivery_instructions(original, data.language)
+    except TranslationUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="Translation unavailable. Use the original delivery instructions.",
+        ) from None
+
+    return DeliveryInstructionTranslationResponse(original=original, translation=translation)
