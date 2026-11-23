@@ -1,13 +1,14 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.schemas.auth import OTPRequest, OTPVerify
+from app.schemas.auth import OTPRequest, OTPVerify, RefreshRequest
 
 from app.services.auth import (
     request_otp,
     verify_registration_otp,
 )
+from app.services.sessions import refresh_session, revoke_session
 
 
 router = APIRouter(
@@ -29,6 +30,7 @@ def get_db():
 @router.post("/request-otp")
 async def request_registration_otp(
     data: OTPRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     return await request_otp(
@@ -36,16 +38,38 @@ async def request_registration_otp(
         full_name=data.full_name,
         phone=data.phone,
         role=data.role,
+        requester=request.client.host if request.client else "",
     )
 
 
 @router.post("/verify-otp")
 def verify_registration(
     data: OTPVerify,
+    response: Response,
     db: Session = Depends(get_db),
 ):
+    response.headers["Cache-Control"] = "no-store"
     return verify_registration_otp(
         db=db,
         phone=data.phone,
         otp=data.otp,
     )
+
+
+@router.post("/refresh")
+def refresh_auth(
+    data: RefreshRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return refresh_session(
+        db,
+        data.refresh_token.get_secret_value(),
+        data.rotation_id.get_secret_value() if data.rotation_id is not None else None,
+    )
+
+
+@router.post("/logout")
+def logout_auth(data: RefreshRequest, db: Session = Depends(get_db)):
+    return revoke_session(db, data.refresh_token.get_secret_value())

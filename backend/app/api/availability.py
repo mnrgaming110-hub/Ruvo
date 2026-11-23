@@ -12,7 +12,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.core.security import decode_access_token
 from app.database import SessionLocal
 from app.models.user import User
 from app.models.driver_availability import DriverAvailability
@@ -41,14 +41,7 @@ def get_current_driver(
     db: Session = Depends(get_db),
 ):
     try:
-        payload = jwt.decode(
-            credentials.credentials,
-            settings.jwt_secret,
-            algorithms=[settings.jwt_algorithm],
-        )
-
-        user_id = int(payload["sub"])
-        role = payload.get("role")
+        user_id, role = decode_access_token(credentials.credentials, db)
 
     except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):
         raise HTTPException(
@@ -60,15 +53,20 @@ def get_current_driver(
     if role != "driver":
         raise HTTPException(
             status_code=403,
-            detail="Only registered drivers can change availability.",
+            detail="Only registered riders can change availability.",
         )
 
     driver = db.get(User, user_id)
 
-    if not driver or not driver.is_active or not driver.is_phone_verified:
+    if (
+        not driver
+        or driver.role != "driver"
+        or not driver.is_active
+        or not driver.is_phone_verified
+    ):
         raise HTTPException(
             status_code=403,
-            detail="Driver account is inactive or unverified.",
+            detail="Rider account is inactive or unverified.",
         )
 
     return driver
@@ -177,7 +175,7 @@ def update_driver_availability(
         db.rollback()
         raise HTTPException(
             status_code=500,
-            detail="Unable to update driver availability.",
+            detail="Unable to update rider availability.",
         )
 
     return response_data(record)

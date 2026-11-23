@@ -1,4 +1,15 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
+
+
+class DeliveryInstructionTranslationRequest(BaseModel):
+    language: Literal["en", "si", "ta"]
+
+
+class DeliveryInstructionTranslationResponse(BaseModel):
+    original: str
+    translation: str
 
 
 class DeliveryRequestCreate(BaseModel):

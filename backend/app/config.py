@@ -1,3 +1,6 @@
+from typing import Literal
+
+from pydantic import PositiveInt, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -5,12 +8,14 @@ class Settings(BaseSettings):
     app_name: str = "RUVO"
     app_env: str = "development"
     app_debug: bool = True
+    web_app_origin: str = ""
 
     db_host: str = "localhost"
     db_port: int = 5432
     db_name: str = "black_delivery"
     db_user: str = "postgres"
     db_password: str
+    db_sslmode: Literal["disable", "allow", "prefer", "require", "verify-ca", "verify-full"] = "prefer"
 
     jwt_secret: str
     otp_secret: str
@@ -21,6 +26,10 @@ class Settings(BaseSettings):
     otp_expire_minutes: int = 5
     otp_resend_seconds: int = 60
     otp_max_attempts: int = 5
+    otp_requests_per_ip_hour: PositiveInt = 10
+    otp_requests_global_hour: PositiveInt = 100
+    translation_requests_per_account_hour: PositiveInt = 20
+    translation_requests_global_hour: PositiveInt = 200
 
     sms_provider: str = "esms"
     sms_api_token: str = ""
@@ -32,12 +41,25 @@ class Settings(BaseSettings):
     textbee_device_id: str = ""
     textbee_api_url: str = "https://api.textbee.dev/api/v1"
 
+    openai_api_key: SecretStr = SecretStr("")
+    openai_translation_model: str = ""
+    openai_menu_scan_model: str = ""
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        hide_input_in_errors=True,
         extra="ignore"
     )
+
+    @model_validator(mode="after")
+    def require_deployment_secrets(self) -> "Settings":
+        if self.app_env in {"staging", "production"} and (
+            not self.jwt_secret.strip() or not self.otp_secret.strip()
+        ):
+            raise ValueError("JWT_SECRET and OTP_SECRET must be set for staging or production.")
+        return self
 
 
 settings = Settings()

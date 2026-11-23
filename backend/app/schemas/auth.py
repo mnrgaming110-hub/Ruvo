@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 
 
 class OTPRequest(BaseModel):
@@ -11,7 +11,7 @@ class OTPRequest(BaseModel):
         max_length=12,
     )
 
-    role: Literal["customer", "driver"]
+    role: Literal["customer", "driver", "seller"]
 
     @field_validator("full_name")
     @classmethod
@@ -34,7 +34,7 @@ class OTPRequest(BaseModel):
         if value.startswith("0"):
             value = "94" + value[1:]
 
-        if not value.isdigit() or len(value) != 11 or not value.startswith("94"):
+        if not value.isascii() or not value.isdigit() or len(value) != 11 or not value.startswith("94"):
             raise ValueError("Enter a valid Sri Lankan mobile number.")
 
         if value[2] not in "7":
@@ -60,3 +60,9 @@ class AuthResponse(BaseModel):
     token_type: str = "bearer"
     user_id: int | None = None
     role: str | None = None
+    refresh_token: str | None = None
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: SecretStr
+    rotation_id: SecretStr | None = None

@@ -91,3 +91,14 @@ class DeliveryRequest(Base):
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+
+class DeliveryInstructionTranslation(Base):
+    __tablename__ = "delivery_instruction_translations"
+
+    delivery_id: Mapped[int] = mapped_column(
+        ForeignKey("delivery_requests.id", ondelete="CASCADE"), primary_key=True
+    )
+    language: Mapped[str] = mapped_column(String(2), primary_key=True)
+    note_digest: Mapped[str] = mapped_column(String(64))
+    translation: Mapped[str] = mapped_column(Text)

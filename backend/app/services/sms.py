@@ -29,7 +29,7 @@ async def send_otp_sms(phone: str, otp: str) -> dict:
 
     message = (
         f"Your RUVO verification code is {otp}. "
-        "It expires in 5 minutes. Do not share this code."
+        f"It expires in {settings.otp_expire_minutes} minutes. Do not share this code."
     )
 
     headers = {
@@ -69,6 +69,9 @@ async def send_otp_sms(phone: str, otp: str) -> dict:
 
         data = result.get("data") or {}
 
+        warning = data.get("warning")
+        if isinstance(warning, dict) and warning.get("code") == "SMS_PERMISSION_MISSING":
+            raise SMSDeliveryError("The Textbee sender is missing SMS permission.")
         if data.get("success") is False:
             raise SMSDeliveryError(
                 data.get("message", "Textbee did not accept the SMS.")
