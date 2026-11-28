@@ -176,4 +176,36 @@ class WhatsAppOTPTests(IsolatedAsyncioTestCase):
                     requester="192.0.2.10",
                 )
         self.assertEqual(ctx.exception.status_code, 503)
-        self.assertIn("WhatsApp", ctx.exception.detail)
+        self.assertIn("Verification code", ctx.exception.detail)
+
+    async def test_auto_channel_uses_sms_when_whatsapp_unconfigured(self):
+        db = MagicMock()
+        reserved_at = datetime.now(timezone.utc)
+        db.scalar.side_effect = [reserved_at, reserved_at]
+        with (
+            patch.multiple(
+                settings,
+                otp_channel="auto",
+                whatsapp_phone_number_id="",
+                whatsapp_access_token=SecretStr(""),
+                textbee_api_key="tb-key",
+                textbee_device_id="tb-dev",
+            ),
+            patch("app.services.auth.reserve_usage"),
+            patch("app.services.auth.generate_otp", return_value="135790"),
+            patch(
+                "app.services.auth.send_otp_sms",
+                new_callable=AsyncMock,
+                return_value={"success": True},
+            ) as sms_mock,
+        ):
+            response = await request_otp(
+                db=db,
+                full_name="Test User",
+                phone="94771234567",
+                role="customer",
+                requester="192.0.2.10",
+            )
+        self.assertTrue(response["success"])
+        self.assertEqual(response["channel"], "sms")
+        sms_mock.assert_awaited_once_with("94771234567", "135790")

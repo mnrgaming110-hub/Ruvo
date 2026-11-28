@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     translation_requests_per_account_hour: PositiveInt = 20
     translation_requests_global_hour: PositiveInt = 200
 
-    otp_channel: Literal["whatsapp", "sms"] = "whatsapp"
+    otp_channel: Literal["auto", "whatsapp", "sms"] = "auto"
 
     whatsapp_api_version: str = "v21.0"
     whatsapp_phone_number_id: str = ""

@@ -25,6 +25,17 @@ from app.services.usage_limits import UsageWindow, reserve_usage
 from app.services.whatsapp import WhatsAppDeliveryError, send_otp_whatsapp
 
 
+def _has_whatsapp_config() -> bool:
+    return bool(
+        settings.whatsapp_phone_number_id.strip()
+        and settings.whatsapp_access_token.get_secret_value().strip()
+    )
+
+
+def _has_sms_config() -> bool:
+    return bool(settings.textbee_api_key.strip() and settings.textbee_device_id.strip())
+
+
 async def request_otp(
     db: Session,
     full_name: str,
@@ -70,17 +81,31 @@ async def request_otp(
     db.commit()
     otp = generate_otp()
     channel = settings.otp_channel
+    delivered_channel = "sms"
     try:
         if channel == "whatsapp":
             await send_otp_whatsapp(phone, otp)
-        else:
+            delivered_channel = "whatsapp"
+        elif channel == "sms":
             await send_otp_sms(phone, otp)
+            delivered_channel = "sms"
+        else:
+            if _has_whatsapp_config():
+                try:
+                    await send_otp_whatsapp(phone, otp)
+                    delivered_channel = "whatsapp"
+                except WhatsAppDeliveryError:
+                    if not _has_sms_config():
+                        raise
+                    await send_otp_sms(phone, otp)
+                    delivered_channel = "sms"
+            else:
+                await send_otp_sms(phone, otp)
+                delivered_channel = "sms"
     except (SMSDeliveryError, WhatsAppDeliveryError):
         raise HTTPException(
             503,
-            "WhatsApp verification code could not be sent. Try again after the resend cooldown."
-            if channel == "whatsapp"
-            else "SMS could not be sent. Try again after the resend cooldown.",
+            "Verification code could not be sent. Try again after the resend cooldown.",
         )
 
     if db.scalar(recipient_window.with_for_update()) != reserved_until:
@@ -103,11 +128,11 @@ async def request_otp(
 
     return {
         "success": True,
-        "channel": channel,
+        "channel": delivered_channel,
         "message": (
             "WhatsApp verification code sent."
-            if channel == "whatsapp"
-            else "SMS request accepted by the provider."
+            if delivered_channel == "whatsapp"
+            else "SMS verification code sent."
         ),
         "expires_in_seconds": settings.otp_expire_minutes * 60,
         "resend_after_seconds": settings.otp_resend_seconds,
