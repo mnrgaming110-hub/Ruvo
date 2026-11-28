@@ -3,6 +3,8 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.schemas.auth import (
+    EmailOTPRequest,
+    EmailOTPVerify,
     OTPRequest,
     OTPVerify,
     PasswordLoginRequest,
@@ -13,7 +15,9 @@ from app.schemas.auth import (
 from app.services.auth import (
     login_with_password,
     register_with_password,
+    request_email_otp,
     request_otp,
+    verify_email_otp,
     verify_registration_otp,
 )
 from app.services.sessions import refresh_session, revoke_session
@@ -115,4 +119,34 @@ def login_password_auth(
         password=data.password.get_secret_value(),
         role=data.role,
         requester=request.client.host if request.client else "",
+    )
+
+
+@router.post("/request-email-otp")
+async def request_email_registration_otp(
+    data: EmailOTPRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    return await request_email_otp(
+        db=db,
+        full_name=data.full_name,
+        email=data.email,
+        phone=data.phone,
+        role=data.role,
+        requester=request.client.host if request.client else "",
+    )
+
+
+@router.post("/verify-email-otp")
+def verify_email_registration(
+    data: EmailOTPVerify,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return verify_email_otp(
+        db=db,
+        email=data.email,
+        otp=data.otp,
     )

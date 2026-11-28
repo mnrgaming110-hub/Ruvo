@@ -627,7 +627,35 @@ def get_food_orders(
     user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
     if user.role == "customer":
-        belongs_to_user = FoodOrder.customer_id == user.id
+        driver = aliased(User)
+        rows = db.execute(
+            select(FoodOrder, driver.full_name, driver.phone)
+            .outerjoin(driver, driver.id == FoodOrder.driver_id)
+            .options(selectinload(FoodOrder.lines))
+            .where(FoodOrder.customer_id == user.id)
+            .order_by(FoodOrder.created_at.desc(), FoodOrder.id.desc())
+            .limit(100)
+        )
+        return {
+            "success": True,
+            "orders": [
+                {
+                    **order_response(order, include_address=True),
+                    "latitude": order.latitude,
+                    "longitude": order.longitude,
+                    **(
+                        {
+                            "driver_name": driver_name,
+                            "driver_phone": driver_phone,
+                        }
+                        if driver_phone
+                        and order.status in ("accepted", "ready", "picked_up")
+                        else {}
+                    ),
+                }
+                for order, driver_name, driver_phone in rows
+            ],
+        }
     elif user.role == "seller":
         belongs_to_user = FoodOrder.seller_id == user.id
     else:
@@ -642,14 +670,7 @@ def get_food_orders(
     return {
         "success": True,
         "orders": [
-            {
-                **order_response(order, include_address=user.role == "customer"),
-                **(
-                    {"latitude": order.latitude, "longitude": order.longitude}
-                    if user.role == "customer"
-                    else {}
-                ),
-            }
+            order_response(order, include_address=False)
             for order in orders
         ],
     }
@@ -744,7 +765,7 @@ def get_driver_orders(
     )
     customer = aliased(User)
     orders = db.execute(
-        select(FoodOrder, User.full_name, customer.full_name)
+        select(FoodOrder, User.full_name, customer.full_name, customer.phone)
         .join(User, User.id == FoodOrder.seller_id)
         .join(customer, customer.id == FoodOrder.customer_id)
         .options(selectinload(FoodOrder.lines))
@@ -770,12 +791,14 @@ def get_driver_orders(
         .limit(100)
     )
     result = []
-    for order, seller_name, customer_name in orders:
+    for order, seller_name, customer_name, customer_phone in orders:
         can_see_pin = order.driver_id == user.id and order.status == "picked_up"
         record = order_response(order, include_address=can_see_pin)
         record["seller_name"] = seller_name
         if order.driver_id == user.id:
             record["customer_name"] = customer_name
+            if order.status in ("accepted", "ready", "picked_up") and customer_phone:
+                record["customer_phone"] = customer_phone
         record["pickup_address"] = order.pickup_address
         if can_see_pin:
             record["latitude"] = order.latitude

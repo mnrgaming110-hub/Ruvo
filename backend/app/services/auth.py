@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models.user import User
 from app.models.otp import OTPVerification
+from app.models.email_auth import EmailOTPVerification, UserEmail
 from app.models.user_password import UserPassword
 
 from app.core.security import (
@@ -19,6 +20,7 @@ from app.core.security import (
     verify_password,
 )
 
+from app.services.email_otp import EmailDeliveryError, send_otp_email
 from app.services.sessions import begin_session
 from app.services.sms import SMSDeliveryError, send_otp_sms
 from app.services.usage_limits import UsageWindow, reserve_usage
@@ -379,5 +381,175 @@ def login_with_password(
     return {
         **credentials,
         "message": "Signed in successfully.",
+        "phone_verified": True,
+    }
+
+
+async def request_email_otp(
+    db: Session,
+    full_name: str,
+    email: str,
+    phone: str,
+    role: str,
+    requester: str,
+) -> dict:
+    full_name = full_name.strip()
+    email = email.strip().lower()
+    phone = phone.strip()
+
+    if len(full_name) < 3:
+        raise HTTPException(400, "Enter your full name.")
+    if role not in ("customer", "driver", "seller"):
+        raise HTTPException(400, "Invalid account role.")
+    if len(phone) != 11 or not phone.startswith("947") or not phone.isascii() or not phone.isdigit():
+        raise HTTPException(400, "Invalid Sri Lankan mobile number.")
+    local, sep, domain = email.partition("@")
+    if not sep or not local or "." not in domain or " " in email:
+        raise HTTPException(400, "Enter a valid email address.")
+
+    subject = _requester_subject(requester)
+    reserve_usage(db, "email_otp_recipient", email[:64], 1, settings.otp_resend_seconds)
+    reserve_usage(db, "otp_requester", subject, settings.otp_requests_per_ip_hour, 3600)
+    reserve_usage(db, "otp_global", "", settings.otp_requests_global_hour, 3600)
+
+    recipient_window = select(UsageWindow.expires_at).where(
+        UsageWindow.scope == "email_otp_recipient",
+        UsageWindow.subject == email[:64],
+    )
+    reserved_until = db.scalar(recipient_window)
+    db.commit()
+
+    otp = generate_otp()
+    try:
+        await send_otp_email(email, otp)
+    except EmailDeliveryError:
+        raise HTTPException(
+            503,
+            "Verification email could not be sent. Try again after the resend cooldown.",
+        )
+
+    if db.scalar(recipient_window.with_for_update()) != reserved_until:
+        raise HTTPException(409, "A newer code was requested. Use the latest code.")
+
+    db.execute(delete(EmailOTPVerification).where(EmailOTPVerification.email == email))
+    db.add(
+        EmailOTPVerification(
+            email=email,
+            phone=phone,
+            full_name=full_name,
+            role=role,
+            otp_hash=hash_otp(email, otp),
+            expires_at=datetime.now(timezone.utc)
+            + timedelta(minutes=settings.otp_expire_minutes),
+            attempts=0,
+        )
+    )
+    db.commit()
+
+    return {
+        "success": True,
+        "channel": "email",
+        "message": "Verification code sent to your email.",
+        "expires_in_seconds": settings.otp_expire_minutes * 60,
+        "resend_after_seconds": settings.otp_resend_seconds,
+    }
+
+
+def verify_email_otp(
+    db: Session,
+    email: str,
+    otp: str,
+) -> dict:
+    now = datetime.now(timezone.utc)
+    email = email.strip().lower()
+
+    record = db.scalar(
+        select(EmailOTPVerification)
+        .where(EmailOTPVerification.email == email)
+        .order_by(desc(EmailOTPVerification.created_at))
+        .limit(1)
+        .with_for_update()
+    )
+    if not record:
+        raise HTTPException(400, "No active verification request. Request a new OTP.")
+
+    expires = record.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if now >= expires:
+        db.delete(record)
+        db.commit()
+        raise HTTPException(400, "OTP expired. Request a new verification code.")
+
+    if record.attempts >= settings.otp_max_attempts:
+        db.delete(record)
+        db.commit()
+        raise HTTPException(429, "Maximum attempts reached. Request a new OTP.")
+
+    record.attempts += 1
+    if not verify_otp_hash(email, otp, record.otp_hash):
+        if record.attempts >= settings.otp_max_attempts:
+            db.delete(record)
+        db.commit()
+        raise HTTPException(400, "Incorrect OTP.")
+
+    email_link = db.scalar(select(UserEmail).where(UserEmail.email == email))
+    email_user = db.get(User, email_link.user_id) if email_link is not None else None
+    phone_user = db.scalar(select(User).where(User.phone == record.phone))
+
+    if (
+        email_user is not None
+        and phone_user is not None
+        and email_user.id != phone_user.id
+    ):
+        db.delete(record)
+        db.commit()
+        raise HTTPException(
+            409,
+            "This email and phone number belong to different accounts.",
+        )
+
+    user = email_user or phone_user
+    if user is not None:
+        if user.role != record.role or not user.is_active:
+            db.delete(record)
+            db.commit()
+            raise HTTPException(
+                409,
+                "This email or phone number is already registered with another role.",
+            )
+        user.phone = record.phone
+        user.is_phone_verified = True
+        if email_link is None:
+            existing_link_for_user = db.get(UserEmail, user.id)
+            if existing_link_for_user is None:
+                db.add(UserEmail(user_id=user.id, email=email))
+    else:
+        user = User(
+            full_name=record.full_name,
+            phone=record.phone,
+            role=record.role,
+            is_phone_verified=True,
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+        db.add(UserEmail(user_id=user.id, email=email))
+
+    db.delete(record)
+    try:
+        db.flush()
+        credentials = begin_session(db, user)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "This email or phone number is already registered.")
+    except Exception:
+        db.rollback()
+        raise HTTPException(500, "Account creation failed.")
+
+    return {
+        **credentials,
+        "message": "Email verified successfully.",
         "phone_verified": True,
     }

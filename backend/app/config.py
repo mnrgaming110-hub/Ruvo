@@ -41,6 +41,13 @@ class Settings(BaseSettings):
     whatsapp_otp_include_copy_button: bool = True
     whatsapp_otp_mode: Literal["template", "text"] = "template"
 
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_from_email: str = ""
+    smtp_use_ssl: bool = False
+
     sms_provider: str = "esms"
     sms_api_token: str = ""
     sms_sender_id: str = ""

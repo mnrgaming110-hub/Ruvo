@@ -110,3 +110,39 @@ class PasswordLoginRequest(BaseModel):
         if len(raw) < 6 or len(raw) > 128:
             raise ValueError("Password must be between 6 and 128 characters.")
         return value
+
+
+class EmailOTPRequest(BaseModel):
+    full_name: str = Field(min_length=3, max_length=120)
+    email: str = Field(min_length=5, max_length=254)
+    phone: str = Field(min_length=9, max_length=12)
+    role: Literal["customer", "driver", "seller"]
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return OTPRequest.validate_name(value)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        local, sep, domain = cleaned.partition("@")
+        if not sep or not local or "." not in domain or " " in cleaned:
+            raise ValueError("Enter a valid email address.")
+        return cleaned
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str) -> str:
+        return OTPRequest.validate_phone(value)
+
+
+class EmailOTPVerify(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+    otp: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return EmailOTPRequest.validate_email(value)
