@@ -19,6 +19,7 @@ from app.core.security import (
 from app.services.sessions import begin_session
 from app.services.sms import SMSDeliveryError, send_otp_sms
 from app.services.usage_limits import UsageWindow, reserve_usage
+from app.services.whatsapp import WhatsAppDeliveryError, send_otp_whatsapp
 
 
 async def request_otp(
@@ -65,12 +66,18 @@ async def request_otp(
     # Charge delivery attempts even when the SMS gateway is unavailable.
     db.commit()
     otp = generate_otp()
+    channel = settings.otp_channel
     try:
-        await send_otp_sms(phone, otp)
-    except SMSDeliveryError:
+        if channel == "whatsapp":
+            await send_otp_whatsapp(phone, otp)
+        else:
+            await send_otp_sms(phone, otp)
+    except (SMSDeliveryError, WhatsAppDeliveryError):
         raise HTTPException(
             503,
-            "SMS could not be sent. Try again after the resend cooldown.",
+            "WhatsApp verification code could not be sent. Try again after the resend cooldown."
+            if channel == "whatsapp"
+            else "SMS could not be sent. Try again after the resend cooldown.",
         )
 
     if db.scalar(recipient_window.with_for_update()) != reserved_until:
@@ -93,7 +100,12 @@ async def request_otp(
 
     return {
         "success": True,
-        "message": "SMS request accepted by the provider.",
+        "channel": channel,
+        "message": (
+            "WhatsApp verification code sent."
+            if channel == "whatsapp"
+            else "SMS request accepted by the provider."
+        ),
         "expires_in_seconds": settings.otp_expire_minutes * 60,
         "resend_after_seconds": settings.otp_resend_seconds,
     }

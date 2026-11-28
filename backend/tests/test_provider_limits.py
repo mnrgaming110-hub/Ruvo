@@ -27,6 +27,7 @@ class ProviderLimitsTest(TestCase):
             patch("app.services.auth.generate_otp", side_effect=["123456", "234567", "345678"]),
             patch("app.services.auth.send_otp_sms", new_callable=AsyncMock) as sms,
             patch.object(settings, "otp_resend_seconds", 0),
+            patch.object(settings, "otp_channel", "sms"),
         ):
             sms.side_effect = [{}, SMSDeliveryError("SMS unavailable"), {}]
 
@@ -58,6 +59,7 @@ class ProviderLimitsTest(TestCase):
             patch("app.api.delivery.translate_delivery_instructions") as translate,
             patch.multiple(
                 settings,
+                otp_channel="sms",
                 otp_requests_per_ip_hour=2,
                 otp_requests_global_hour=3,
                 translation_requests_per_account_hour=3,

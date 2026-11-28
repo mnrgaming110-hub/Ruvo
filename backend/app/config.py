@@ -31,6 +31,16 @@ class Settings(BaseSettings):
     translation_requests_per_account_hour: PositiveInt = 20
     translation_requests_global_hour: PositiveInt = 200
 
+    otp_channel: Literal["whatsapp", "sms"] = "whatsapp"
+
+    whatsapp_api_version: str = "v21.0"
+    whatsapp_phone_number_id: str = ""
+    whatsapp_access_token: SecretStr = SecretStr("")
+    whatsapp_otp_template_name: str = "ruvo_otp"
+    whatsapp_otp_template_language: str = "en_US"
+    whatsapp_otp_include_copy_button: bool = True
+    whatsapp_otp_mode: Literal["template", "text"] = "template"
+
     sms_provider: str = "esms"
     sms_api_token: str = ""
     sms_sender_id: str = ""
