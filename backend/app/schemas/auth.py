@@ -66,3 +66,47 @@ class AuthResponse(BaseModel):
 class RefreshRequest(BaseModel):
     refresh_token: SecretStr
     rotation_id: SecretStr | None = None
+
+
+class PasswordRegisterRequest(BaseModel):
+    full_name: str = Field(min_length=3, max_length=120)
+    phone: str = Field(min_length=9, max_length=12)
+    password: SecretStr
+    role: Literal["customer", "driver", "seller"]
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return OTPRequest.validate_name(value)
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str) -> str:
+        return OTPRequest.validate_phone(value)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: SecretStr) -> SecretStr:
+        raw = value.get_secret_value()
+        if len(raw) < 6 or len(raw) > 128:
+            raise ValueError("Password must be between 6 and 128 characters.")
+        return value
+
+
+class PasswordLoginRequest(BaseModel):
+    phone: str = Field(min_length=9, max_length=12)
+    password: SecretStr
+    role: Literal["customer", "driver", "seller"]
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str) -> str:
+        return OTPRequest.validate_phone(value)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: SecretStr) -> SecretStr:
+        raw = value.get_secret_value()
+        if len(raw) < 6 or len(raw) > 128:
+            raise ValueError("Password must be between 6 and 128 characters.")
+        return value

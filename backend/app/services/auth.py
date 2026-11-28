@@ -9,11 +9,14 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models.user import User
 from app.models.otp import OTPVerification
+from app.models.user_password import UserPassword
 
 from app.core.security import (
     generate_otp,
     hash_otp,
+    hash_password,
     verify_otp_hash,
+    verify_password,
 )
 
 from app.services.sessions import begin_session
@@ -225,5 +228,131 @@ def verify_registration_otp(
     return {
         **credentials,
         "message": "Phone verified successfully.",
+        "phone_verified": True,
+    }
+
+
+def _requester_subject(requester: str) -> str:
+    try:
+        address = ip_address(requester)
+        if address.version == 6 and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        if address.version == 6:
+            return str(ip_network(f"{address}/64", strict=False))
+        return str(address)
+    except ValueError:
+        return "unknown"
+
+
+def register_with_password(
+    db: Session,
+    full_name: str,
+    phone: str,
+    password: str,
+    role: str,
+    requester: str,
+) -> dict:
+    full_name = full_name.strip()
+    phone = phone.strip()
+
+    if len(full_name) < 3:
+        raise HTTPException(400, "Enter your full name.")
+    if role not in ("customer", "driver", "seller"):
+        raise HTTPException(400, "Invalid account role.")
+    if len(phone) != 11 or not phone.startswith("947") or not phone.isascii() or not phone.isdigit():
+        raise HTTPException(400, "Invalid Sri Lankan mobile number.")
+    if len(password) < 6 or len(password) > 128:
+        raise HTTPException(400, "Password must be at least 6 characters.")
+
+    subject = _requester_subject(requester)
+    reserve_usage(db, "pw_register_ip", subject, 20, 3600)
+    reserve_usage(db, "pw_register_phone", phone, 5, 3600)
+
+    existing_user = db.scalar(
+        select(User).where(User.phone == phone).with_for_update()
+    )
+
+    if existing_user is not None:
+        if existing_user.role != role or not existing_user.is_active:
+            db.commit()
+            raise HTTPException(409, "This phone number is already registered.")
+        existing_pw = db.get(UserPassword, existing_user.id)
+        if existing_pw is not None:
+            db.commit()
+            raise HTTPException(
+                409,
+                "This phone number already has an account. Sign in with your password.",
+            )
+        user = existing_user
+        user.is_phone_verified = True
+        db.add(UserPassword(user_id=user.id, password_hash=hash_password(password)))
+    else:
+        user = User(
+            full_name=full_name,
+            phone=phone,
+            role=role,
+            is_phone_verified=True,
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+        db.add(UserPassword(user_id=user.id, password_hash=hash_password(password)))
+
+    try:
+        db.flush()
+        credentials = begin_session(db, user)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "This phone number is already registered.")
+    except Exception:
+        db.rollback()
+        raise HTTPException(500, "Account creation failed.")
+
+    return {
+        **credentials,
+        "message": "Account ready.",
+        "phone_verified": True,
+    }
+
+
+def login_with_password(
+    db: Session,
+    phone: str,
+    password: str,
+    role: str,
+    requester: str,
+) -> dict:
+    phone = phone.strip()
+    if role not in ("customer", "driver", "seller"):
+        raise HTTPException(400, "Invalid account role.")
+    if len(phone) != 11 or not phone.startswith("947") or not phone.isascii() or not phone.isdigit():
+        raise HTTPException(400, "Invalid Sri Lankan mobile number.")
+
+    subject = _requester_subject(requester)
+    reserve_usage(db, "pw_login_ip", subject, 30, 3600)
+    reserve_usage(db, "pw_login_phone", phone, 10, 900)
+
+    user = db.scalar(select(User).where(User.phone == phone))
+    pw_record = db.get(UserPassword, user.id) if user is not None else None
+
+    if (
+        user is None
+        or not user.is_active
+        or user.role != role
+        or pw_record is None
+        or not verify_password(password, pw_record.password_hash)
+    ):
+        db.commit()
+        raise HTTPException(401, "Incorrect phone number or password.")
+
+    if not user.is_phone_verified:
+        user.is_phone_verified = True
+
+    credentials = begin_session(db, user)
+    db.commit()
+    return {
+        **credentials,
+        "message": "Signed in successfully.",
         "phone_verified": True,
     }

@@ -2,9 +2,17 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.schemas.auth import OTPRequest, OTPVerify, RefreshRequest
+from app.schemas.auth import (
+    OTPRequest,
+    OTPVerify,
+    PasswordLoginRequest,
+    PasswordRegisterRequest,
+    RefreshRequest,
+)
 
 from app.services.auth import (
+    login_with_password,
+    register_with_password,
     request_otp,
     verify_registration_otp,
 )
@@ -73,3 +81,38 @@ def refresh_auth(
 @router.post("/logout")
 def logout_auth(data: RefreshRequest, db: Session = Depends(get_db)):
     return revoke_session(db, data.refresh_token.get_secret_value())
+
+
+@router.post("/register-password")
+def register_password_auth(
+    data: PasswordRegisterRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return register_with_password(
+        db=db,
+        full_name=data.full_name,
+        phone=data.phone,
+        password=data.password.get_secret_value(),
+        role=data.role,
+        requester=request.client.host if request.client else "",
+    )
+
+
+@router.post("/login-password")
+def login_password_auth(
+    data: PasswordLoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return login_with_password(
+        db=db,
+        phone=data.phone,
+        password=data.password.get_secret_value(),
+        role=data.role,
+        requester=request.client.host if request.client else "",
+    )

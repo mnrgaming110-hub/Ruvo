@@ -7,5 +7,6 @@ from app.models.driver_availability import DriverAvailability
 __all__ = ["User", "OTPVerification", "DriverAvailability"]
 
 from app.models.delivery import DeliveryRequest
+from app.models.user_password import UserPassword
 
-__all__ = ["User", "OTPVerification", "DriverAvailability", "DeliveryRequest"]
+__all__ = ["User", "OTPVerification", "DriverAvailability", "DeliveryRequest", "UserPassword"]
