@@ -1,0 +1,18 @@
+# Ruvo Autonomous Engineering & Root-Cause Rules
+
+## Stack & Project Map
+- **Mobile / Web App:** Flutter (`mobile/black_delivery_app/lib/` — `food_marketplace.dart`, `ruvo_ring.dart`, `saved_combos.dart`, `marketplace_device.dart`) + Android Kotlin ring/FCM services (`RuvoRingService.kt`, `RuvoFirebaseMessagingService.kt`).
+- **Backend API:** Python FastAPI (`backend/app/api/food.py`, `menu_scan.py`, `whatsapp_pilot.py`, `core_status.py`) + services (`menu_importer.py`, `sessions.py`, `usage_limits.py`, `whatsapp.py`).
+- **Database / Realtime / Auth:** Firebase/Firestore (`firestore.rules`), FCM push notifications, and Supabase (`delivery_platform/`).
+
+## Core Execution Loop (Run Automatically Without Pausing)
+Whenever I report a bug, broken flow, or feature task in Ruvo, execute this complete 4-stage loop automatically in one continuous pass:
+1. **End-to-End Trace:** Trace the full data path across Flutter UI/state -> FastAPI endpoints -> Firestore/Supabase queries -> FCM/RuvoRing notifications before editing any file.
+2. **Root-Cause + Future Edge-Case Fix:** Fix the underlying root cause AND every connected screen, role (customer, kitchen, rider), or edge case (slow network, double-tap, null/undefined fields, app background/reload) where the same bug pattern can happen. Never patch only the single symptom mentioned.
+3. **Clean, Original Code:** Write minimal, original, purpose-built logic. Do not copy-paste stale patterns from other files, and keep existing routes, API schemas, and Firestore/Supabase contracts intact.
+4. **Mandatory Self-Verification Gate:** After applying edits, automatically run `flutter analyze` / `flutter test` in `mobile/black_delivery_app` and `pytest` in `backend` (for touched modules). Fix any error immediately before finishing.
+
+## Ruvo Food Delivery Invariants (Never Break These)
+- **Order Lifecycle:** State transitions (`placed -> accepted -> preparing -> picked_up -> delivered / cancelled`) must validate current state, prevent duplicate orders on double-taps/retries, and sync cleanly across customer, kitchen, and rider views + `RuvoRingService`.
+- **Cart & Pricing:** Recalculate item totals, portion sizes, add-ons, delivery fees, and meal cutoffs on the backend (`backend/app/api/food.py`)—never trust stale client cart prices.
+- **Resilience:** Handle loading, empty, timeout, and offline states gracefully without crashes or stuck spinners.
