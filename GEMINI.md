@@ -12,6 +12,10 @@ Whenever I report a bug, broken flow, or feature task in Ruvo, execute this comp
 3. **Clean, Original Code:** Write minimal, original, purpose-built logic. Do not copy-paste stale patterns from other files, and keep existing routes, API schemas, and Firestore/Supabase contracts intact.
 4. **Mandatory Self-Verification Gate:** After applying edits, automatically run `flutter analyze` / `flutter test` in `mobile/black_delivery_app` and `pytest` in `backend` (for touched modules). Fix any error immediately before finishing.
 
+## Safety & Verification Discipline (Permanent Rule)
+- **Safety Git Commit Before Every Task:** Before making code edits for any task, create a safety git commit of the current working tree (excluding secrets such as `.env`, `key.properties`, `*.jks`, `GoogleService-Info.plist`, and service-account JSON files) so every change can be cleanly rolled back.
+- **Post-Edit Verification:** After every edit, run `pytest` (in `backend`) and `flutter analyze` (in affected Flutter packages) and fix any failures before finishing.
+
 ## Ruvo Food Delivery Invariants (Never Break These)
 - **Order Lifecycle:** State transitions (`placed -> accepted -> preparing -> picked_up -> delivered / cancelled`) must validate current state, prevent duplicate orders on double-taps/retries, and sync cleanly across customer, kitchen, and rider views + `RuvoRingService`.
 - **Cart & Pricing:** Recalculate item totals, portion sizes, add-ons, delivery fees, and meal cutoffs on the backend (`backend/app/api/food.py`)—never trust stale client cart prices.

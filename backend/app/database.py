@@ -12,15 +12,23 @@ DATABASE_URL = URL.create(
     host=settings.db_host,
     port=settings.db_port,
     database=settings.db_name,
+    query={"sslmode": settings.db_sslmode},
 )
 
 engine = create_engine(
     DATABASE_URL,
     pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20,
-    pool_recycle=1800,
-    connect_args={"connect_timeout": 10},
+    pool_size=3,
+    max_overflow=4,
+    pool_recycle=180,
+    pool_timeout=15,
+    connect_args={
+        "connect_timeout": 10,
+        "keepalives": 1,
+        "keepalives_idle": 30,
+        "keepalives_interval": 10,
+        "keepalives_count": 3,
+    },
 )
 
 SessionLocal = sessionmaker(

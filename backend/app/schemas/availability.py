@@ -10,6 +10,7 @@ class AvailabilityUpdate(BaseModel):
         "unavailable",
         "break_time",
         "emergency_off",
+        "busy",
     ]
 
     return_at: datetime | None = None
@@ -33,16 +34,15 @@ class AvailabilityUpdate(BaseModel):
                 "Start and end times cannot be identical."
             )
 
-        if self.status in ("unavailable", "break_time"):
-            if self.return_at is None:
-                raise ValueError(
-                    "A return date and time are required."
-                )
+        if self.return_at is not None and self.return_at.tzinfo is None:
+            raise ValueError(
+                "Return date and time must include timezone information."
+            )
 
-            if self.return_at.tzinfo is None:
-                raise ValueError(
-                    "Return date and time must include timezone information."
-                )
+        if self.status == "break_time" and self.return_at is None:
+            raise ValueError(
+                "A return date and time are required."
+            )
 
         if self.status == "emergency_off" and self.return_at:
             raise ValueError(

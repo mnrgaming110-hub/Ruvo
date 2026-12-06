@@ -46,6 +46,21 @@ class DriverAvailability(Base):
         nullable=True,
     )
 
+    order_cutoff_label: Mapped[str | None] = mapped_column(
+        String(40),
+        nullable=True,
+    )
+
+    order_cutoff_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    daily_cutoffs: Mapped[list | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+
     working_days: Mapped[list] = mapped_column(
         JSON,
         default=lambda: [True] * 7,

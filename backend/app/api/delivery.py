@@ -1,3 +1,5 @@
+from hashlib import sha256
+
 import jwt
 
 from fastapi import (
@@ -8,12 +10,14 @@ from fastapi import (
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.security import decode_access_token
 from app.database import SessionLocal
 from app.models.user import User
-from app.models.delivery import DeliveryRequest
+from app.models.delivery import DeliveryInstructionTranslation, DeliveryRequest
 from app.schemas.delivery import (
     DeliveryInstructionTranslationRequest,
     DeliveryInstructionTranslationResponse,
@@ -23,6 +27,7 @@ from app.services.translation import (
     TranslationUnavailable,
     translate_delivery_instructions,
 )
+from app.services.usage_limits import reserve_usage
 
 
 router = APIRouter(
@@ -47,14 +52,7 @@ def get_current_user(
     db: Session = Depends(get_db),
 ):
     try:
-        payload = jwt.decode(
-            credentials.credentials,
-            settings.jwt_secret,
-            algorithms=[settings.jwt_algorithm],
-        )
-
-        user_id = int(payload["sub"])
-        role = payload.get("role")
+        user_id, role = decode_access_token(credentials.credentials, db)
 
     except (
         jwt.InvalidTokenError,
@@ -169,6 +167,28 @@ def get_my_delivery_requests(
     }
 
 
+def lock_translation_order(db: Session, request_id: int, user: User) -> DeliveryRequest:
+    owner = {
+        "customer": DeliveryRequest.customer_id,
+        "driver": DeliveryRequest.driver_id,
+    }.get(user.role)
+    if owner is not None:
+        try:
+            order = db.scalar(
+                select(DeliveryRequest)
+                .where(DeliveryRequest.id == request_id, owner == user.id)
+                .with_for_update(nowait=True)
+                .execution_options(populate_existing=True)
+            )
+        except OperationalError as exc:
+            if getattr(exc.orig, "sqlstate", None) != "55P03":
+                raise
+            raise HTTPException(409, "Delivery request is busy. Try again shortly.") from None
+        if order is not None:
+            return order
+    raise HTTPException(status_code=404, detail="Delivery request not found.")
+
+
 @router.post(
     "/{request_id}/instructions/translate",
     response_model=DeliveryInstructionTranslationResponse,
@@ -179,16 +199,29 @@ def translate_instructions(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    request = db.get(DeliveryRequest, request_id)
-    if request is None or not (
-        (user.role == "customer" and request.customer_id == user.id)
-        or (user.role == "driver" and request.driver_id == user.id)
-    ):
-        raise HTTPException(status_code=404, detail="Delivery request not found.")
-
+    request = lock_translation_order(db, request_id, user)
     original = request.instructions
     if not original or not original.strip():
         raise HTTPException(status_code=404, detail="No delivery instructions to translate.")
+
+    note_digest = sha256(original.encode("utf-8")).hexdigest()
+    cached = db.get(DeliveryInstructionTranslation, (request_id, data.language))
+    if cached is not None and cached.note_digest == note_digest:
+        return DeliveryInstructionTranslationResponse(
+            original=original, translation=cached.translation
+        )
+
+    reserve_usage(
+        db, "translation_account", str(user.id),
+        settings.translation_requests_per_account_hour, 3600,
+    )
+    reserve_usage(
+        db, "translation_global", "",
+        settings.translation_requests_global_hour, 3600,
+    )
+    # Release the shared budget lock before waiting on the provider. Keep
+    # this reservation even if the provider call fails.
+    db.commit()
 
     try:
         translation = translate_delivery_instructions(original, data.language)
@@ -198,4 +231,21 @@ def translate_instructions(
             detail="Translation unavailable. Use the original delivery instructions.",
         ) from None
 
+    request = lock_translation_order(db, request_id, user)
+    if request.instructions != original:
+        raise HTTPException(status_code=409, detail="Delivery instructions changed. Try again.")
+    cached = db.get(
+        DeliveryInstructionTranslation, (request_id, data.language), populate_existing=True
+    )
+    if cached is not None and cached.note_digest == note_digest:
+        return DeliveryInstructionTranslationResponse(
+            original=original, translation=cached.translation
+        )
+
+    if cached is None:
+        cached = DeliveryInstructionTranslation(delivery_id=request_id, language=data.language)
+        db.add(cached)
+    cached.note_digest = note_digest
+    cached.translation = translation
+    db.commit()
     return DeliveryInstructionTranslationResponse(original=original, translation=translation)

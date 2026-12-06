@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RUVO · WhatsApp pilot</title>
+  <link rel="stylesheet" href="/pilot/pilot.css">
+  <script src="/pilot/pilot.js" defer></script>
+</head>
+<body>
+<main>
+  <header><strong>RUVO</strong><span>WhatsApp pilot</span></header>
+  <h1 id="title">Loading…</h1>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section id="menu" hidden>
+    <section id="open-order-app" class="panel" hidden>
+      <h2>Order in RUVO</h2>
+      <p>Already have RUVO Order? Open it and choose <strong id="app-rider"></strong>.</p>
+      <a id="order-app-link" class="button">Open RUVO Order</a>
+      <p>First time here? Browse the menu below and order through WhatsApp.</p>
+    </section>
+    <form id="checkout">
+      <div id="dishes"></div>
+      <section class="panel" id="delivery-fields">
+        <h2>Pickup or delivery</h2>
+        <label>Your name <input name="name" maxlength="80" autocomplete="name" required></label>
+        <label id="fulfillment-label" hidden>How will you get your order?
+          <select id="fulfillment"><option value="door">Door delivery</option><option value="pickup">Boarding pickup</option></select>
+        </label>
+        <label id="pickup-fields" hidden>Boarding entrance
+          <select id="pickup-stop" name="pickup_stop" disabled><option value="">Choose a pickup point</option></select>
+        </label>
+        <div id="door-fields">
+          <label>Address and landmark <textarea name="address" maxlength="250" autocomplete="street-address" required></textarea></label>
+          <button type="button" id="locate" class="secondary">Use my current location</button>
+          <output id="pin"></output>
+        </div>
+        <p>Total <strong id="subtotal">Rs. 0</strong></p>
+        <p id="order-note">Delivery is included. The rider confirms your order in WhatsApp.</p>
+        <button type="submit" id="send">Prepare WhatsApp message</button>
+        <a id="whatsapp" class="button" hidden>Open WhatsApp</a>
+      </section>
+    </form>
+  </section>
+  <section id="sign-in" class="panel" hidden>
+    <h2>Rider sign-in</h2>
+    <form id="request-code">
+      <label>Email <input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <label>RUVO phone number <input name="phone" type="tel" autocomplete="tel" maxlength="20" required></label>
+      <button type="submit">Send email code</button>
+    </form>
+    <form id="verify-code" hidden>
+      <label>Email code <input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+      <button type="submit">Verify and open request</button>
+    </form>
+  </section>
+  <section id="private-order" class="panel" hidden>
+    <p id="customer"></p><p id="address"></p>
+    <a id="maps" class="button secondary" target="_blank" rel="noopener noreferrer">Open in Maps</a>
+    <ul id="ordered-items"></ul>
+    <p id="food-total"></p>
+    <form id="reply">
+      <button type="submit">Prepare confirmation</button>
+    </form>
+    <a class="button" id="reply-link" hidden>Open WhatsApp and choose customer chat</a>
+  </section>
+</main>
+</body>
+</html>
