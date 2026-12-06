@@ -138,18 +138,33 @@ class RuvoFirebase {
               '';
           if (body.isNotEmpty) {
             final oid = int.tryParse(message.data['order_id']?.toString() ?? '');
-            final alertId = oid != null
-                ? (message.data['type'] == 'order_issue' ? oid + 50000 : oid)
-                : DateTime.now().millisecondsSinceEpoch % 100000;
-            unawaited(
-              showLocalAlert(
-                id: alertId,
-                title: title,
-                body: body,
-              ),
-            );
             final msgType = message.data['type']?.toString();
             final msgStatus = message.data['status']?.toString();
+            final isRingEvent =
+                msgType == 'new_order' ||
+                (msgType == 'order_status' &&
+                    (msgStatus == 'picked_up' ||
+                        msgStatus == 'delivered' ||
+                        msgStatus == 'arrived'));
+            // On Android, RuvoFirebaseMessagingService already displays the
+            // native ring/alert notification for ring events; avoid posting a
+            // second overlapping local notification on top of the active ring.
+            final skipAndroidRingAlert =
+                !kIsWeb &&
+                defaultTargetPlatform == TargetPlatform.android &&
+                isRingEvent;
+            if (!skipAndroidRingAlert) {
+              final alertId = oid != null
+                  ? (msgType == 'order_issue' ? oid + 50000 : oid)
+                  : DateTime.now().millisecondsSinceEpoch % 100000;
+              unawaited(
+                showLocalAlert(
+                  id: alertId,
+                  title: title,
+                  body: body,
+                ),
+              );
+            }
             if (msgType == 'new_order') {
               unawaited(
                 RuvoRing.playIfEnabled(

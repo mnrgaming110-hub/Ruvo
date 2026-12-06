@@ -269,7 +269,6 @@ object RuvoRingEngine {
             val pcm = buildRingPatternPcm(style, sampleRate)
             if (ringGeneration.get() != myGen) {
                 try { if (wakeLock?.isHeld == true) wakeLock.release() } catch (_: Exception) {}
-                onFinished?.invoke()
                 return@Thread
             }
             val attrs = AudioAttributes.Builder()

@@ -2902,9 +2902,15 @@ class _DriverDashboardState extends State<DriverDashboard> {
   List<Map<String, dynamic>> _asOrderList(Object? raw) =>
       raw is List ? raw.whereType<Map<String, dynamic>>().toList() : const [];
 
-  Future<void> _fetchDashboardOrders({bool includeHistory = false}) async {
+  int _ordersFetchSeq = 0;
+
+  Future<void> _fetchDashboardOrders({
+    bool includeHistory = false,
+    bool force = false,
+  }) async {
     final token = widget.token;
-    if (token == null || _loadingOrders) return;
+    if (token == null || (_loadingOrders && !force)) return;
+    final fetchSeq = ++_ordersFetchSeq;
     _loadingOrders = true;
     try {
       final guestRevision = _guestRevision;
@@ -2912,6 +2918,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
         '/api/food/driver/orders',
         token: token,
       );
+      if (fetchSeq != _ordersFetchSeq) return;
       final live = _asOrderList(activeRes['orders']);
       List<Map<String, dynamic>> history = _historyOrders;
       if (includeHistory || !_hasLoadedOrders) {
@@ -2920,12 +2927,13 @@ class _DriverDashboardState extends State<DriverDashboard> {
             '/api/food/driver/history',
             token: token,
           );
+          if (fetchSeq != _ordersFetchSeq) return;
           history = _asOrderList(historyRes['orders']);
         } catch (_) {
           // Keep last loaded history if history endpoint temporarily fails.
         }
       }
-      if (!mounted) return;
+      if (!mounted || fetchSeq != _ordersFetchSeq) return;
       final newPendingIds = {
         for (final o in live)
           if (o['status'] == 'pending') o['id'],
@@ -3049,11 +3057,13 @@ class _DriverDashboardState extends State<DriverDashboard> {
         _refreshFailed = false;
       });
     } catch (_) {
-      if (mounted && _hasLoadedOrders) {
+      if (mounted && _hasLoadedOrders && fetchSeq == _ordersFetchSeq) {
         setState(() => _refreshFailed = true);
       }
     } finally {
-      _loadingOrders = false;
+      if (fetchSeq == _ordersFetchSeq) {
+        _loadingOrders = false;
+      }
     }
   }
 
@@ -3107,11 +3117,9 @@ class _DriverDashboardState extends State<DriverDashboard> {
           driverId: extractJwtUserId(token),
         ),
       );
-      _loadingOrders = false;
-      unawaited(_fetchDashboardOrders(includeHistory: true));
+      unawaited(_fetchDashboardOrders(includeHistory: true, force: true));
     } catch (error) {
-      _loadingOrders = false;
-      unawaited(_fetchDashboardOrders(includeHistory: true));
+      unawaited(_fetchDashboardOrders(includeHistory: true, force: true));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -3192,7 +3200,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
               })
               .catchError((_) {}),
       ]);
-      await _fetchDashboardOrders(includeHistory: true);
+      await _fetchDashboardOrders(includeHistory: true, force: true);
       if (mounted) {
         if (status == 'start_delivery' && succeeded > 0) {
           setState(() {
@@ -3257,7 +3265,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
       if (markSoldOut && driverId != null) {
         unawaited(RuvoFirebase.pingMenuUpdated(driverId: driverId));
       }
-      await _fetchDashboardOrders(includeHistory: true);
+      await _fetchDashboardOrders(includeHistory: true, force: true);
       if (mounted) {
         final msg = res['rider_alert']?.toString() ??
             (cancelOrder
@@ -3736,7 +3744,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
       color: RuvoColors.orange,
       onRefresh: () async {
         unawaited(_refreshRiderPosition());
-        await _fetchDashboardOrders(includeHistory: true);
+        await _fetchDashboardOrders(includeHistory: true, force: true);
       },
       child: ListView(
         key: const PageStorageKey('rider-orders-cockpit'),

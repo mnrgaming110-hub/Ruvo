@@ -482,7 +482,11 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
   void _changeQuantity(int id, int change) {
     final next = (_quantities[id] ?? 0) + change;
     if (change > 0) {
-      final dish = _menu.firstWhere((item) => item['id'] == id);
+      final dish = _menu.firstWhereOrNull((item) => item['id'] == id);
+      if (dish == null) {
+        _notice(context, 'This dish is no longer available.');
+        return;
+      }
       final blocked = _blockedReasonForSeller(dish['seller_id']);
       if (blocked != null) {
         _notice(context, blocked);
@@ -500,20 +504,26 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       return;
     }
     if (change > 0 && _quantities.isNotEmpty) {
-      final dish = _menu.firstWhere((item) => item['id'] == id);
-      final cartSeller = _menu.firstWhere(
+      final dish = _menu.firstWhereOrNull((item) => item['id'] == id);
+      final cartSeller = _menu.firstWhereOrNull(
         (item) => item['id'] == _quantities.keys.first,
       );
-      if (dish['seller_id'] != cartSeller['seller_id']) {
-        _notice(
-          context,
-          'Order from one seller at a time. Remove the other dishes first.',
-        );
+      if (dish == null) {
+        _notice(context, 'This dish is no longer available.');
         return;
       }
-      if (dish['pickup_group'] != cartSeller['pickup_group']) {
-        _notice(context, 'Order from one pickup location at a time.');
-        return;
+      if (cartSeller != null) {
+        if (dish['seller_id'] != cartSeller['seller_id']) {
+          _notice(
+            context,
+            'Order from one seller at a time. Remove the other dishes first.',
+          );
+          return;
+        }
+        if (dish['pickup_group'] != cartSeller['pickup_group']) {
+          _notice(context, 'Order from one pickup location at a time.');
+          return;
+        }
       }
     }
     setState(() {
@@ -3644,9 +3654,13 @@ class _FoodCheckoutState extends State<_FoodCheckout> {
   }
 
   void _changeQuantity(int id, int quantity) {
+    if (quantity > 20) {
+      _notice(context, 'You can order up to 20 of each dish.');
+      return;
+    }
     setState(() {
       _requestKey = null;
-      widget.quantities[id] = quantity.clamp(0, 99);
+      widget.quantities[id] = quantity.clamp(0, 20);
     });
   }
 
@@ -3664,7 +3678,7 @@ class _FoodCheckoutState extends State<_FoodCheckout> {
       final qty = widget.quantities.remove(oldId) ?? 0;
       if (qty > 0) {
         widget.quantities[newId] =
-            ((widget.quantities[newId] ?? 0) + qty).clamp(1, 99);
+            ((widget.quantities[newId] ?? 0) + qty).clamp(1, 20);
       }
     });
   }
@@ -3777,7 +3791,8 @@ class _FoodCheckoutState extends State<_FoodCheckout> {
     final activeItems = _activeCatalog;
     final total = activeItems.fold<int>(0, (sum, item) {
       return sum +
-          (item['price'] as int) * (widget.quantities[item['id']] ?? 0);
+          ((item['price'] as num?)?.round() ?? 0) *
+              (widget.quantities[item['id']] ?? 0);
     });
     final totalQty = widget.quantities.values.fold<int>(0, (a, b) => a + b);
     return PopScope(
@@ -3904,7 +3919,7 @@ class _FoodCheckoutState extends State<_FoodCheckout> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        '${_price(item['price'])} each  •  ${_price((item['price'] as int) * quantity)}',
+                                        '${_price(item['price'])} each  •  ${_price(((item['price'] as num?)?.round() ?? 0) * quantity)}',
                                         style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
@@ -3999,7 +4014,7 @@ class _FoodCheckoutState extends State<_FoodCheckout> {
                                       IconButton(
                                         tooltip: 'Increase quantity',
                                         visualDensity: VisualDensity.compact,
-                                        onPressed: _ordering || quantity >= 99
+                                        onPressed: _ordering || quantity >= 20
                                             ? null
                                             : () => _changeQuantity(
                                                 id,
@@ -4050,6 +4065,7 @@ class _FoodCheckoutState extends State<_FoodCheckout> {
               const SizedBox(height: 14),
               TextField(
                 controller: _note,
+                onChanged: (_) => _requestKey = null,
                 enabled: !_ordering,
                 maxLength: 200,
                 minLines: 1,
@@ -4654,7 +4670,7 @@ class _OrderList extends StatefulWidget {
   State<_OrderList> createState() => _OrderListState();
 }
 
-class _OrderListState extends State<_OrderList> {
+class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
   late Future<List<Map<String, dynamic>>?> _orders = _load();
   Timer? _poll;
   bool _updating = false;
@@ -4783,6 +4799,7 @@ class _OrderListState extends State<_OrderList> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_loadLocallyHidden());
     _fcmSub = RuvoFirebase.incomingMessages.listen((_) {
       if (mounted) _refresh();
@@ -4830,7 +4847,15 @@ class _OrderListState extends State<_OrderList> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _refresh();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     unawaited(_fcmSub?.cancel());
     for (final sub in _liveOrderSubs.values) {
@@ -4867,6 +4892,7 @@ class _OrderListState extends State<_OrderList> {
   }
 
   Future<void> _changeStatus(Object? id, String status) async {
+    if (_updating) return;
     setState(() => _updating = true);
     try {
       await widget.request(
@@ -4874,6 +4900,11 @@ class _OrderListState extends State<_OrderList> {
         token: widget.token,
         body: {'status': status},
       );
+      if (id is int) {
+        unawaited(
+          RuvoFirebase.publishOrderLive(orderId: id, status: status),
+        );
+      }
       if (mounted) {
         setState(() {
           _orders = _load();

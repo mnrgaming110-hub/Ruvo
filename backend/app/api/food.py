@@ -218,8 +218,8 @@ class OrderInput(BaseModel):
     driver_id: Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)] | None = None
     items: list[OrderLineInput] = Field(min_length=1, max_length=20)
     address: Address
-    latitude: float | None = Field(default=None, ge=-90, le=90)
-    longitude: float | None = Field(default=None, ge=-180, le=180)
+    latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     request_key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,80}$")
     note: str | None = Field(default=None, max_length=300)
 
@@ -1449,7 +1449,11 @@ def create_food_order(
             ):
                 raise HTTPException(409, "This order key was already used for a different order.")
             existing_extra = db.get(FoodOrderExtra, existing.id)
-            saved_fee = existing_extra.delivery_fee if existing_extra else STANDARD_DELIVERY_FEE
+            saved_fee = (
+                existing_extra.delivery_fee
+                if existing_extra
+                else _customer_delivery_fee(existing.driver_id)
+            )
             if data.quoted_delivery_fee is not None and data.quoted_delivery_fee != saved_fee:
                 raise HTTPException(409, "This order key was already used with a different delivery fee.")
             resp = order_response(existing)
@@ -1613,7 +1617,7 @@ def create_food_order(
         from app.services.fcm_push import notify_new_order
 
         summary = ", ".join(
-            f"{line.quantity}x {line.name.split(' · ')[-1]}" for line in order.lines
+            f"{line.quantity}x {_short_dish_label(line.name)}" for line in order.lines
         )
         token_q = select(DevicePushToken.token).where(
             DevicePushToken.user_id == order.driver_id
@@ -1661,7 +1665,7 @@ def get_food_orders(
                     **order_response(order, include_address=True),
                     "latitude": order.latitude,
                     "longitude": order.longitude,
-                    "delivery_fee": extra.delivery_fee if extra else 250,
+                    "delivery_fee": extra.delivery_fee if extra else _customer_delivery_fee(order.driver_id),
                     **({"note": extra.note} if extra and extra.note else {}),
                     **({"rating": extra.rating} if extra and extra.rating is not None else {}),
                     **({"rider_alert": alert.message} if alert and alert.message else {}),
@@ -1786,6 +1790,9 @@ def change_pending_order(
         raise HTTPException(409, "The kitchen already accepted this order.")
     if data.cancel and data.quantities is None:
         order.status = "cancelled"
+        location = db.get(FoodOrderLocation, order.id)
+        if location is not None:
+            db.delete(location)
     elif not data.cancel and data.quantities is not None:
         quantities = data.quantities
         original_ids = {line.item_id for line in order.lines}
@@ -1796,8 +1803,14 @@ def change_pending_order(
             if quantities.get(line.item_id, 0) > line.quantity
         ]
         if increases:
+            deleted_ids = select(DeletedFoodItem.item_id)
             items = db.scalars(
-                select(FoodItem).where(FoodItem.id.in_(increases)).with_for_update()
+                select(FoodItem)
+                .where(
+                    FoodItem.id.in_(increases),
+                    FoodItem.id.notin_(deleted_ids),
+                )
+                .with_for_update()
             ).all()
             if len(items) != len(increases) or any(not item.available for item in items):
                 raise HTTPException(409, "An item you increased is sold out.")
@@ -1901,7 +1914,7 @@ def get_driver_orders(
         can_see_pin = order.driver_id == user.id and order.status == "picked_up"
         record = order_response(order, include_address=can_see_pin)
         record["seller_name"] = seller_name
-        record["delivery_fee"] = extra.delivery_fee if extra else 250
+        record["delivery_fee"] = extra.delivery_fee if extra else _customer_delivery_fee(order.driver_id)
         if extra and extra.note:
             record["note"] = extra.note
         if alert and alert.message:
@@ -1947,7 +1960,9 @@ def rate_food_order(
         raise HTTPException(409, "You can rate an order once it is delivered.")
     extra = db.get(FoodOrderExtra, order.id)
     if extra is None:
-        extra = FoodOrderExtra(order_id=order.id, delivery_fee=250)
+        extra = FoodOrderExtra(
+            order_id=order.id, delivery_fee=_customer_delivery_fee(order.driver_id)
+        )
         db.add(extra)
     extra.rating = data.rating
     extra.review = data.review.strip() if data.review and data.review.strip() else None
@@ -2147,6 +2162,8 @@ def update_driver_order_status(
         required = {"accepted": "pending", "ready": "accepted"}[data.status]
         if order.driver_id not in (None, user.id) or order.status not in (required, data.status):
             raise HTTPException(409, "The order is unavailable for that action.")
+        if order.driver_id is None:
+            order.driver_id = user.id
     elif data.status == "picked_up" and order.status == "ready" and order.driver_id in (None, user.id):
         order.driver_id = user.id
     elif data.status == "delivered" and order.driver_id == user.id and order.status in ("accepted", "ready", "picked_up", "delivered"):
