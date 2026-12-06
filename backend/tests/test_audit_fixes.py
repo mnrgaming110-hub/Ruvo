@@ -133,6 +133,7 @@ class AuditFixesTest(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertIn("latest_build", data)
+        self.assertGreaterEqual(data["latest_build"], 2080)
         self.assertIn("web_version", data)
 
     def test_category_normalization_and_unreliable_photo_host_filter(self):
@@ -147,9 +148,292 @@ class AuditFixesTest(unittest.TestCase):
         self.assertTrue(
             is_unreliable_photo_url("https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Sri_Lankan_Chicken_Curry.jpg/640px-Sri_Lankan_Chicken_Curry.jpg")
         )
+        self.assertTrue(
+            is_unreliable_photo_url("https://upload.wikimedia.org/wikipedia/commons/thumb/c/cb/Samosachutney.jpg/640px-Samosachutney.jpg")
+        )
+        self.assertTrue(
+            is_unreliable_photo_url("https://farm7.static.flickr.com/6232/6308135468_07b9a92e81_b.jpg")
+        )
         self.assertFalse(
             is_unreliable_photo_url("https://www.pastimahiyangana.lk/images/menu/kottu/chicken-kottu.webp")
         )
+
+    def test_menu_items_replaces_broken_wikimedia_640px_urls(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+
+        from app.api.food import menu_items
+        from app.database import Base
+        from app.models.food import FoodItem
+        from app.models.user import User
+
+        engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        Session = sessionmaker(bind=engine)
+        db = Session()
+        try:
+            seller = User(
+                id=14,
+                full_name="Rider Menu",
+                phone="rk0000000013",
+                role="seller",
+                is_active=True,
+                is_phone_verified=True,
+            )
+            db.add(seller)
+            db.flush()
+            db.add_all(
+                [
+                    FoodItem(
+                        id=268,
+                        seller_id=14,
+                        name="Curries · Chicken Curry · Full",
+                        price=900,
+                        photo="https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Sri_Lankan_Chicken_Curry.jpg/640px-Sri_Lankan_Chicken_Curry.jpg",
+                        available=True,
+                        pickup_address="12 Main Rd",
+                    ),
+                    FoodItem(
+                        id=291,
+                        seller_id=14,
+                        name="Short Eats · Samosa · Standard",
+                        price=150,
+                        photo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/cb/Samosachutney.jpg/640px-Samosachutney.jpg",
+                        available=True,
+                        pickup_address="12 Main Rd",
+                    ),
+                    FoodItem(
+                        id=292,
+                        seller_id=14,
+                        name="Kottu · Chicken Kottu · Full",
+                        price=950,
+                        photo="https://farm7.static.flickr.com/6232/6308135468_07b9a92e81_b.jpg",
+                        available=True,
+                        pickup_address="12 Main Rd",
+                    ),
+                    FoodItem(
+                        id=270,
+                        seller_id=14,
+                        name="Curries · Chicken Parts Curry · Full",
+                        price=900,
+                        photo="https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Sri_Lankan_Chicken_Curry.jpg/640px-Sri_Lankan_Chicken_Curry.jpg",
+                        available=True,
+                        pickup_address="12 Main Rd",
+                    ),
+                    FoodItem(
+                        id=278,
+                        seller_id=14,
+                        name="Curries · Chicken Bone Devilled · Full",
+                        price=1100,
+                        photo="https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Sri_Lankan_Chicken_Curry.jpg/640px-Sri_Lankan_Chicken_Curry.jpg",
+                        available=True,
+                        pickup_address="12 Main Rd",
+                    ),
+                    FoodItem(
+                        id=289,
+                        seller_id=14,
+                        name="Pittu, Rotti & Noodles · Beef Rotti · Standard",
+                        price=450,
+                        photo="https://www.mylankanfoodjournal.com/wp-content/uploads/2020/05/566E5143-9AD1-4554-B29E-581DA692318B-768x1024.jpeg",
+                        available=True,
+                        pickup_address="12 Main Rd",
+                    ),
+                    FoodItem(
+                        id=293,
+                        seller_id=14,
+                        name="Pittu, Rotti & Noodles · Egg Rotti · Standard",
+                        price=250,
+                        photo="",
+                        available=True,
+                        pickup_address="12 Main Rd",
+                    ),
+                ]
+            )
+            db.commit()
+
+            items = {it["id"]: it["photo"] for it in menu_items(db)}
+            for bad_id in (268, 270, 278, 289, 291, 292, 293):
+                self.assertTrue(
+                    items[bad_id].startswith("/static/dishes/"),
+                    f"Expected self-hosted dish photo for {bad_id}, got {items[bad_id]}",
+                )
+                self.assertNotIn("/640px-", items[bad_id])
+                self.assertNotIn("static.flickr.com", items[bad_id])
+            self.assertEqual(items[291], "/static/dishes/samosa.jpg")
+            self.assertEqual(items[278], "/static/dishes/devilled-chicken.webp")
+            self.assertEqual(items[289], "/static/dishes/rotti.png")
+            self.assertEqual(items[293], "/static/dishes/rotti.png")
+        finally:
+            db.close()
+            engine.dispose()
+
+    def test_self_hosted_static_dishes_served_and_canonical_dedup(self):
+        from sqlalchemy import create_engine, select
+        from sqlalchemy.orm import sessionmaker
+
+        from app.api.food import MenuItemInput, menu_items, save_menu_item
+        from app.database import Base
+        from app.models.food import FoodItem
+        from app.models.user import User
+        from app.services.menu_importer import fallback_dish_photo
+
+        # Self-hosted dish images are mounted and served HTTP 200
+        resp = TestClient(app).get("/static/dishes/kotthu.webp")
+        self.assertEqual(resp.status_code, 200)
+        # Arbitrary unknown dish never returns blank placeholder
+        self.assertTrue(fallback_dish_photo("Mystery Chef Platter", "Specials").startswith("/static/dishes/"))
+
+        engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        Session = sessionmaker(bind=engine)
+        db = Session()
+        try:
+            seller = User(
+                id=50,
+                full_name="Dedup Rider Menu",
+                phone="rk0000000050",
+                role="seller",
+                is_active=True,
+                is_phone_verified=True,
+            )
+            db.add(seller)
+            db.commit()
+
+            # Write dedup: Chicken Kottu Normal -> Chicken Kotthu Normal upserts in place
+            first = save_menu_item(
+                db,
+                MenuItemInput(
+                    name="Kottu · Chicken Kottu · Normal",
+                    price=850,
+                    available=True,
+                    pickup_address="10 Main Rd",
+                ),
+                seller_id=50,
+                allow_missing_photo=True,
+            )
+            second = save_menu_item(
+                db,
+                MenuItemInput(
+                    name="Kotthu · Chicken Kotthu · Normal",
+                    price=900,
+                    available=True,
+                    pickup_address="10 Main Rd",
+                ),
+                seller_id=50,
+                allow_missing_photo=True,
+            )
+            self.assertEqual(first["id"], second["id"])
+
+            # Product tier preservation: Budget Chicken Kottu Normal stays a separate item
+            budget = save_menu_item(
+                db,
+                MenuItemInput(
+                    name="Kottu · Budget Chicken Kottu · Normal",
+                    price=550,
+                    available=True,
+                    pickup_address="10 Main Rd",
+                ),
+                seller_id=50,
+                allow_missing_photo=True,
+            )
+            self.assertNotEqual(first["id"], budget["id"])
+
+            # Spelling dedup: Beef Roti -> Beef Rotti and Parota -> Parotta
+            roti_1 = save_menu_item(
+                db,
+                MenuItemInput(name="Pittu, Rotti & Noodles · Beef Roti · Single serving", price=300, available=True, pickup_address="10 Main Rd"),
+                seller_id=50,
+                allow_missing_photo=True,
+            )
+            roti_2 = save_menu_item(
+                db,
+                MenuItemInput(name="Pittu, Rotti & Noodles · Beef Rotti · Single serving", price=320, available=True, pickup_address="10 Main Rd"),
+                seller_id=50,
+                allow_missing_photo=True,
+            )
+            self.assertEqual(roti_1["id"], roti_2["id"])
+
+            # Read dedup: even if legacy duplicate rows exist in DB, menu_items collapses them
+            db.add(
+                FoodItem(
+                    seller_id=50,
+                    name="Kottu · Chicken Kottu · Normal",
+                    price=990,
+                    photo="/static/dishes/kotthu.webp",
+                    available=True,
+                    pickup_address="10 Main Rd",
+                )
+            )
+            db.commit()
+            raw_count = len(db.scalars(select(FoodItem).where(FoodItem.seller_id == 50)).all())
+            self.assertEqual(raw_count, 4)
+            public_items = [it for it in menu_items(db) if it["seller_id"] == 50]
+            self.assertEqual(len(public_items), 3)
+        finally:
+            db.close()
+            engine.dispose()
+
+    def test_get_menu_exposes_authoritative_cutoff_return_at_and_updated_at(self):
+        from datetime import datetime, time, timedelta, timezone
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+
+        from app.api.food import get_menu
+        from app.database import Base
+        from app.models.driver_availability import DriverAvailability
+        from app.models.food import DriverCatalogGrant, FoodItem
+        from app.models.user import User
+
+        engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        Session = sessionmaker(bind=engine)
+        db = Session()
+        try:
+            now = datetime.now(timezone.utc)
+            s1 = User(id=21, full_name="Menu A", phone="rk0000000031", role="seller", is_active=True, is_phone_verified=True)
+            s2 = User(id=22, full_name="Menu B", phone="rk0000000032", role="seller", is_active=True, is_phone_verified=True)
+            d1 = User(id=31, full_name="Cutoff Rider", phone="94770000031", role="driver", is_active=True, is_phone_verified=True)
+            d2 = User(id=32, full_name="Break Expired Rider", phone="94770000032", role="driver", is_active=True, is_phone_verified=True)
+            db.add_all([s1, s2, d1, d2])
+            db.flush()
+            db.add_all([
+                DriverCatalogGrant(driver_id=31, seller_id=21),
+                DriverCatalogGrant(driver_id=32, seller_id=22),
+                FoodItem(id=301, seller_id=21, name="Kottu · Chicken Kottu · Normal", price=800, photo="", available=True, pickup_address="12 Main Rd"),
+                FoodItem(id=302, seller_id=22, name="Kottu · Egg Kottu · Normal", price=700, photo="", available=True, pickup_address="14 Main Rd"),
+                DriverAvailability(
+                    driver_id=31,
+                    status="available",
+                    order_cutoff_label="Dinner",
+                    order_cutoff_at=now - timedelta(minutes=10),
+                    working_days=[True] * 7,
+                    start_time=time(8, 0),
+                    end_time=time(22, 0),
+                    updated_at=now,
+                ),
+                DriverAvailability(
+                    driver_id=32,
+                    status="break_time",
+                    return_at=now - timedelta(minutes=5),
+                    working_days=[True] * 7,
+                    start_time=time(8, 0),
+                    end_time=time(22, 0),
+                    updated_at=now,
+                ),
+            ])
+            db.commit()
+
+            menu = get_menu(db=db)
+            by_driver = {d["id"]: d for d in menu["drivers"]}
+            self.assertEqual(by_driver[31]["availability"], "unavailable")
+            self.assertIsNotNone(by_driver[31]["order_cutoff_at"])
+            self.assertIsNotNone(by_driver[31]["availability_updated_at"])
+            self.assertEqual(by_driver[32]["availability"], "available")
+            self.assertIsNone(by_driver[32]["return_at"])
+            self.assertIsNotNone(by_driver[32]["availability_updated_at"])
+        finally:
+            db.close()
+            engine.dispose()
 
 
 if __name__ == "__main__":

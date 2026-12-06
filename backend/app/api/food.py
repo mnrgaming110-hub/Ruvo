@@ -138,6 +138,8 @@ class MenuItemInput(BaseModel):
     def validate_photo(cls, value: str | None) -> str | None:
         if value is None or value == "":
             return value
+        if is_self_hosted_dish_photo(value):
+            return value
         if value.startswith("https://") and trusted_preview_photo(value):
             return value
         prefix, _, encoded = value.partition(",")
@@ -270,6 +272,13 @@ def preview_dinner(seller_name: str, name: str) -> dict:
         "dish": dish.strip(),
         "portion": portion.strip(),
     }
+
+
+def is_self_hosted_dish_photo(photo: str) -> bool:
+    if not photo or not photo.startswith("/static/dishes/"):
+        return False
+    name = photo[len("/static/dishes/"):]
+    return bool(re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,60}\.(?:jpg|jpeg|png|webp)", name))
 
 
 def trusted_preview_photo(photo: str) -> bool:
@@ -421,7 +430,13 @@ def menu_items(
     sold = func.coalesce(order_quantities.c.sold, 0)
     deleted_ids = select(DeletedFoodItem.item_id)
     direct_photo = case(
-        (FoodItem.photo.like("https://%"), FoodItem.photo),
+        (
+            or_(
+                FoodItem.photo.like("https://%"),
+                FoodItem.photo.like("/static/dishes/%"),
+            ),
+            FoodItem.photo,
+        ),
         else_="",
     ).label("direct_photo")
     query = (
@@ -456,16 +471,31 @@ def menu_items(
                 "dish": item.name,
                 "portion": "Single serving",
             }
+        dish_low = preview.get("dish", item.name).lower()
+        mismatched_rotti = (
+            ("rotti" in dish_low or "roti" in dish_low)
+            and "mylankanfoodjournal.com" in (direct_url or "").lower()
+        )
+        bad_direct = bool(direct_url) and (
+            is_unreliable_photo_url(direct_url) or mismatched_rotti
+        )
         fallback_photo_url = (
             match_dish_photo(preview.get("dish", item.name), preview.get("category", ""))
-            if not has_photo
+            if (not has_photo or bad_direct)
             else ""
         )
         # For Customer public menu (seller_id is None), return direct trusted HTTPS CDN URL
         # to eliminate 0.6s-1.0s DB 307 redirect round-trips per dish photo!
-        if use_photo_links and direct_url and trusted_preview_photo(direct_url):
+        if (
+            use_photo_links
+            and direct_url
+            and (is_self_hosted_dish_photo(direct_url) or trusted_preview_photo(direct_url))
+            and not bad_direct
+        ):
             photo_path = direct_url
-        elif use_photo_links and fallback_photo_url and trusted_preview_photo(fallback_photo_url):
+        elif use_photo_links and fallback_photo_url and (
+            is_self_hosted_dish_photo(fallback_photo_url) or trusted_preview_photo(fallback_photo_url)
+        ):
             photo_path = fallback_photo_url
         else:
             photo_path = (
@@ -516,12 +546,45 @@ def menu_items(
             ),
             **preview,
         })
+    if seller_id is None:
+        from app.services.menu_importer import canonical_offer_key
+
+        deduped: list[dict] = []
+        seen_idx: dict[tuple[int, frozenset[str], str], int] = {}
+        for entry in items:
+            ckey = canonical_offer_key(entry["name"])
+            if not ckey[0]:
+                deduped.append(entry)
+                continue
+            full_key = (entry["seller_id"], ckey[0], ckey[1])
+            prev_i = seen_idx.get(full_key)
+            if prev_i is None:
+                seen_idx[full_key] = len(deduped)
+                deduped.append(entry)
+            else:
+                prev = deduped[prev_i]
+                cand_rank = (
+                    1 if entry.get("available") else 0,
+                    1 if entry.get("offer_label") or entry.get("original_price") else 0,
+                    -int(entry.get("price") or 0),
+                    int(entry.get("id") or 0),
+                )
+                prev_rank = (
+                    1 if prev.get("available") else 0,
+                    1 if prev.get("offer_label") or prev.get("original_price") else 0,
+                    -int(prev.get("price") or 0),
+                    int(prev.get("id") or 0),
+                )
+                if cand_rank > prev_rank:
+                    deduped[prev_i] = entry
+        return deduped
     return items
 
 
 def order_response(order: FoodOrder, *, include_address: bool = True) -> dict:
     return {
         "id": order.id,
+        "driver_id": order.driver_id,
         "total": sum(line.quantity * line.price for line in order.lines),
         "status": order.status,
         **({"address": order.address} if include_address else {}),
@@ -681,8 +744,12 @@ def _repair_menu_photos_once(db: Session) -> None:
                 https_photos[it.id] = chicken_curry_photo
                 changed = True
                 continue
-            # Auto-heal empty or flaky-host photos (e.g. islandsmile.org, missing Samosa photo)
-            if (not cur_photo or is_unreliable_photo_url(cur_photo)):
+            # Auto-heal empty, flaky-host, or mismatched curry-pan-on-rotti photos
+            mismatched_rotti_db = (
+                ("rotti" in lower_name or "roti" in lower_name)
+                and "mylankanfoodjournal.com" in (cur_photo or "").lower()
+            )
+            if (not cur_photo or is_unreliable_photo_url(cur_photo) or mismatched_rotti_db):
                 parts = [p.strip() for p in it.name.split(" · ") if p.strip()]
                 cat = normalize_category_name(parts[0]) if len(parts) >= 2 else infer_category(it.name)
                 dish = parts[1] if len(parts) >= 2 else it.name
@@ -724,6 +791,7 @@ def get_menu(db: Session = Depends(get_db)):
             DriverAvailability.order_cutoff_label,
             DriverAvailability.order_cutoff_at,
             DriverAvailability.daily_cutoffs,
+            DriverAvailability.updated_at,
         )
         .outerjoin(DriverCatalogGrant, DriverCatalogGrant.driver_id == User.id)
         .outerjoin(DriverAvailability, DriverAvailability.driver_id == User.id)
@@ -734,7 +802,7 @@ def get_menu(db: Session = Depends(get_db)):
     directory = {}
     all_granted_sellers: set[int] = set()
     visible_driver_sellers: set[int] = set()
-    for driver_id, name, seller_id, avail_status, return_at, cutoff_label, cutoff_at, daily_cutoffs in drivers:
+    for driver_id, name, seller_id, avail_status, return_at, cutoff_label, cutoff_at, daily_cutoffs, avail_updated_at in drivers:
         if seller_id is not None:
             all_granted_sellers.add(seller_id)
         # Hide riders who explicitly logged out (their menu stays saved in DB
@@ -748,6 +816,7 @@ def get_menu(db: Session = Depends(get_db)):
             avail_status, return_at, now_utc, eff_cutoff_at
         )
         cutoff_iso = eff_cutoff_at.isoformat() if eff_cutoff_at is not None else None
+        avail_updated_utc = _to_utc(avail_updated_at)
         driver = directory.setdefault(
             driver_id,
             {
@@ -759,6 +828,7 @@ def get_menu(db: Session = Depends(get_db)):
                 "return_at": effective_return.isoformat() if effective_return else None,
                 "order_cutoff_label": eff_cutoff_label if cutoff_iso else None,
                 "order_cutoff_at": cutoff_iso,
+                "availability_updated_at": avail_updated_utc.isoformat() if avail_updated_utc else None,
             },
         )
         if (
@@ -794,8 +864,12 @@ def get_menu_photo(item_id: RouteId, db: Session = Depends(get_db)):
     if result is None:
         raise HTTPException(404, "Menu item not found.")
     photo, seller_name, name = result
-    effective_photo = photo or match_dish_photo(name, infer_category(name))
-    if trusted_preview_photo(effective_photo):
+    effective_photo = (
+        photo
+        if (photo and not is_unreliable_photo_url(photo))
+        else match_dish_photo(name, infer_category(name))
+    )
+    if is_self_hosted_dish_photo(effective_photo) or trusted_preview_photo(effective_photo):
         return RedirectResponse(
             effective_photo,
             headers={"Cache-Control": "public, max-age=86400"},
@@ -841,42 +915,88 @@ def save_menu_item(
 ) -> dict:
     fields = data.model_dump(exclude={"id", "seller_id", "offer_duration_minutes"})
     if data.id is None:
-        if data.photo is None and not allow_missing_photo:
-            raise HTTPException(422, "Upload a menu photo.")
-        photo_value = data.photo or ""
-        if not photo_value:
-            catalog = _db_photo_catalog(db)
-            cat = preview_dinner("", data.name).get("category") or infer_category(data.name)
-            photo_value = match_dish_photo(data.name, cat, catalog)
-        fields["photo"] = photo_value
-        # Serialize additions for one seller so the preview menu limit stays consistent.
+        # Serialize additions for one seller so dedup & menu limits stay consistent.
         db.scalar(select(User.id).where(User.id == seller_id).with_for_update())
-        count = db.scalar(
-            select(func.count(FoodItem.id)).where(
-                FoodItem.seller_id == seller_id,
-                FoodItem.id.notin_(select(DeletedFoodItem.item_id)),
+        from app.services.menu_importer import canonical_offer_key
+
+        deleted_ids = select(DeletedFoodItem.item_id)
+        existing_seller_items = list(
+            db.scalars(
+                select(FoodItem)
+                .options(defer(FoodItem.photo))
+                .where(
+                    FoodItem.seller_id == seller_id,
+                    FoodItem.id.notin_(deleted_ids),
+                )
+                .with_for_update()
             )
         )
-        if count >= MAX_SELLER_MENU_ITEMS:
-            raise HTTPException(409, f"A seller can have up to {MAX_SELLER_MENU_ITEMS} menu items.")
-        fields["original_price"] = (
-            data.original_price
-            if data.original_price is not None and data.original_price > data.price
+        new_key = canonical_offer_key(data.name)
+        matched_existing = (
+            next(
+                (ex for ex in existing_seller_items if canonical_offer_key(ex.name) == new_key),
+                None,
+            )
+            if new_key[0]
             else None
         )
-        fields["offer_label"] = (data.offer_label or "").strip()[:40] or None
-        has_offer = fields["original_price"] is not None or fields["offer_label"] is not None
-        if has_offer:
-            start_utc, end_utc = _resolve_offer_window(
-                data.offer_starts_at, data.offer_expires_at, data.offer_duration_minutes
+        if matched_existing is not None:
+            item = matched_existing
+            item.name = data.name
+            item.price = data.price
+            item.original_price = (
+                data.original_price
+                if data.original_price is not None and data.original_price > data.price
+                else None
             )
-            fields["offer_starts_at"] = start_utc
-            fields["offer_expires_at"] = end_utc
+            item.offer_label = (data.offer_label or "").strip()[:40] or None
+            has_offer = item.original_price is not None or item.offer_label is not None
+            if not has_offer:
+                item.offer_starts_at = None
+                item.offer_expires_at = None
+            elif (
+                data.offer_starts_at is not None
+                or data.offer_expires_at is not None
+                or data.offer_duration_minutes is not None
+            ):
+                start_utc, end_utc = _resolve_offer_window(
+                    data.offer_starts_at, data.offer_expires_at, data.offer_duration_minutes
+                )
+                item.offer_starts_at = start_utc
+                item.offer_expires_at = end_utc
+            if data.photo is not None and data.photo != "":
+                item.photo = data.photo
+            item.available = data.available
+            item.pickup_address = data.pickup_address
         else:
-            fields["offer_starts_at"] = None
-            fields["offer_expires_at"] = None
-        item = FoodItem(seller_id=seller_id, **fields)
-        db.add(item)
+            if data.photo is None and not allow_missing_photo:
+                raise HTTPException(422, "Upload a menu photo.")
+            photo_value = data.photo or ""
+            if not photo_value:
+                catalog = _db_photo_catalog(db)
+                cat = preview_dinner("", data.name).get("category") or infer_category(data.name)
+                photo_value = match_dish_photo(data.name, cat, catalog)
+            fields["photo"] = photo_value
+            if len(existing_seller_items) >= MAX_SELLER_MENU_ITEMS:
+                raise HTTPException(409, f"A seller can have up to {MAX_SELLER_MENU_ITEMS} menu items.")
+            fields["original_price"] = (
+                data.original_price
+                if data.original_price is not None and data.original_price > data.price
+                else None
+            )
+            fields["offer_label"] = (data.offer_label or "").strip()[:40] or None
+            has_offer = fields["original_price"] is not None or fields["offer_label"] is not None
+            if has_offer:
+                start_utc, end_utc = _resolve_offer_window(
+                    data.offer_starts_at, data.offer_expires_at, data.offer_duration_minutes
+                )
+                fields["offer_starts_at"] = start_utc
+                fields["offer_expires_at"] = end_utc
+            else:
+                fields["offer_starts_at"] = None
+                fields["offer_expires_at"] = None
+            item = FoodItem(seller_id=seller_id, **fields)
+            db.add(item)
     else:
         item = db.scalar(
             select(FoodItem)

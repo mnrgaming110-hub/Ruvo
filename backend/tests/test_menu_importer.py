@@ -18,7 +18,7 @@ class MenuImporterTests(unittest.TestCase):
         self.assertEqual(items[0]["category"], "Kottu")
         self.assertEqual(items[0]["portion"], "Normal")
         self.assertEqual(items[0]["price"], 850)
-        self.assertTrue(items[0]["photo"].startswith("https://"))
+        self.assertTrue(items[0]["photo"].startswith(("/static/dishes/", "https://")))
 
         self.assertEqual(items[1]["category"], "Kottu")
         self.assertEqual(items[1]["portion"], "Full")
@@ -27,12 +27,12 @@ class MenuImporterTests(unittest.TestCase):
         # Sinhala kottu auto-categorized to Kottu with photo
         self.assertEqual(items[2]["category"], "Kottu")
         self.assertEqual(items[2]["price"], 950)
-        self.assertTrue(items[2]["photo"].startswith("https://"))
+        self.assertTrue(items[2]["photo"].startswith(("/static/dishes/", "https://")))
 
         # Tamil biryani auto-categorized to Biryani with photo
         self.assertEqual(items[3]["category"], "Biryani")
         self.assertEqual(items[3]["price"], 1250)
-        self.assertTrue(items[3]["photo"].startswith("https://"))
+        self.assertTrue(items[3]["photo"].startswith(("/static/dishes/", "https://")))
 
         # Egg Hopper auto-categorized to Hoppers
         self.assertEqual(items[4]["category"], "Hoppers")

@@ -75,6 +75,7 @@ _TRANSLATION_HINTS: list[tuple[str, str]] = [
     # Singlish spelling variants
     ("koththu", "kotthu"),
     ("kottu", "kotthu"),
+    ("parota", "parotta"),
     ("parata", "parotta"),
     ("paratha", "parotta"),
     ("paratta", "parotta"),
@@ -109,28 +110,43 @@ _CATEGORY_RULES: list[tuple[str, tuple[str, ...]]] = [
 ]
 
 # Known flaky/cloud-blocking/broken URL patterns that must never be picked as photos
-UNRELIABLE_PHOTO_HOSTS = frozenset({"www.islandsmile.org", "islandsmile.org"})
+UNRELIABLE_PHOTO_HOSTS = frozenset({
+    "www.islandsmile.org",
+    "islandsmile.org",
+    "static.flickr.com",
+})
 
-# Curated fallback trusted HTTPS dish photos (100% live-verified HTTP 200 image/*; all in PREVIEW_PHOTO_HOSTS)
+# Self-hosted guaranteed dish & category fallback photos served locally from /static/dishes/
+_DEFAULT_DISH_PHOTO = "/static/dishes/combo.jpg"
 _FALLBACK_PHOTOS: list[tuple[tuple[str, ...], str]] = [
-    (("beef", "kotthu"), "https://www.pastimahiyangana.lk/images/menu/kottu/beef-kottu.webp"),
-    (("chicken", "kotthu"), "https://www.pastimahiyangana.lk/images/menu/kottu/chicken-kottu.webp"),
-    (("egg", "kotthu"), "https://ordernow.lk/uploads/327_1711202977egg-kottu.jpg"),
-    (("string hopper", "kotthu"), "https://d2ncjxd2rk2vpl.cloudfront.net/rasaimachan/product/61558c5bdf553600064e2ce1/600x600/95/outside/0271dd76-4d2c-4b69-b50f-310294c9606c"),
-    (("dolphin",), "https://api.bigplate.lk/storage/food-items/01KKA236DFDTZ4CBRMDBZBGGPY.png"),
-    (("kotthu",), "https://www.pastimahiyangana.lk/images/menu/kottu/chicken-kottu.webp"),
-    (("parotta",), "https://d1w7312wesee68.cloudfront.net/Zdn8a0d8N5ACfjdFraxcN4gGJo0ULOz5PORrZl92-to/resize%3Afit%3A720%3A720/plain/s3%3A/toasttab/restaurants/restaurant-59682000000000000/menu/items/5/item-100000005827579305_1609130020.jpg"),
-    (("fried rice",), "https://www.chinesedragoncafe.com/cdn/shop/files/chicken-rice_533x.jpg?v=1727954733"),
-    (("biriyani",), "https://www.chinesedragoncafe.com/cdn/shop/files/chicken-rice_533x.jpg?v=1727954733"),
-    (("hopper",), "https://bmkltsly13vb.compat.objectstorage.ap-singapore-1.oraclecloud.com/cdn.sg.life.lk/media/images/image_1a638f5676.jpg"),
-    (("noodle",), "https://topsrilankanrecipe.com/wp-content/uploads/2018/04/17a-400x400.jpg"),
-    (("rotti",), "https://exploresrilanka.lk/wp-content/uploads/2023/12/Screenshot-2023-12-11-at-17.53.43.png"),
-    (("pittu",), "https://d1wvfb9o4f1cvo.cloudfront.net/2021/06/Coconut-Pittu.jpg"),
-    (("samosa",), "https://exploresrilanka.lk/wp-content/uploads/2023/12/Screenshot-2023-12-11-at-17.53.43.png"),
-    (("rolls",), "https://exploresrilanka.lk/wp-content/uploads/2023/12/Screenshot-2023-12-11-at-17.53.43.png"),
-    (("prawn",), "https://www.pastimahiyangana.lk/images/menu/bytes/devilled-prawns.webp"),
-    (("deviled",), "https://www.pastimahiyangana.lk/images/menu/bytes/devilled-prawns.webp"),
-    (("curry",), "https://cdn.myportfolio.com/fb82885b-43aa-4781-985d-5c09e1993293/ae77f2fb-1ea3-4da7-bf86-bbd4f3b43fbf_rw_1200.jpg?h=2d65304b47af519810d6dced5e31d54b"),
+    (("beef", "kotthu"), "/static/dishes/beef-kotthu.webp"),
+    (("chicken", "kotthu"), "/static/dishes/kotthu.webp"),
+    (("egg", "kotthu"), "/static/dishes/egg-kotthu.jpg"),
+    (("string hopper", "kotthu"), "/static/dishes/string-hopper-kotthu.jpg"),
+    (("dolphin",), "/static/dishes/dolphin-kotthu.png"),
+    (("kotthu",), "/static/dishes/kotthu.webp"),
+    (("parotta",), "/static/dishes/parotta.jpg"),
+    (("fried rice",), "/static/dishes/fried-rice.jpg"),
+    (("biriyani",), "/static/dishes/fried-rice.jpg"),
+    (("hopper",), "/static/dishes/hoppers.jpg"),
+    (("noodle",), "/static/dishes/noodles.jpg"),
+    (("beef", "rotti"), "/static/dishes/rotti.png"),
+    (("egg", "rotti"), "/static/dishes/rotti.png"),
+    (("rotti",), "/static/dishes/rotti.png"),
+    (("pittu",), "/static/dishes/pittu.jpg"),
+    (("samosa",), "/static/dishes/samosa.jpg"),
+    (("rolls",), "/static/dishes/samosa.jpg"),
+    (("short eat",), "/static/dishes/samosa.jpg"),
+    (("chicken", "deviled"), "/static/dishes/devilled-chicken.webp"),
+    (("prawn",), "/static/dishes/devilled-prawns.webp"),
+    (("deviled",), "/static/dishes/devilled-chicken.webp"),
+    (("beef", "curry"), "/static/dishes/beef-curry.jpg"),
+    (("chicken", "part"), "/static/dishes/chicken-curry.jpg"),
+    (("chicken", "curry"), "/static/dishes/chicken-curry.jpg"),
+    (("curry",), "/static/dishes/chicken-curry.jpg"),
+    (("combo",), "/static/dishes/combo.jpg"),
+    (("bundy",), "/static/dishes/combo.jpg"),
+    (("pack",), "/static/dishes/combo.jpg"),
 ]
 
 _PORTION_LABELS = {
@@ -366,7 +382,7 @@ def fallback_dish_photo(dish: str, category: str) -> str:
         canon_kw = [_TOKEN_SYNONYMS.get(k, k) for k in keywords]
         if all(k in norm_full for k in canon_kw):
             return url
-    return ""
+    return _DEFAULT_DISH_PHOTO
 
 
 def _canonical_tokens(text: str) -> set[str]:

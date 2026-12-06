@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,6 +8,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.staticfiles import StaticFiles
 
 from app.config import settings
 from app.database import engine, Base
@@ -150,6 +152,18 @@ app.include_router(delivery_router)
 app.include_router(devices_router)
 app.include_router(food_router)
 app.include_router(menu_scan_router)
+
+_STATIC_DISHES_DIR = Path(__file__).resolve().parent.parent / "static" / "dishes"
+if _STATIC_DISHES_DIR.is_dir():
+    class _DishStaticFiles(StaticFiles):
+        async def get_response(self, path, scope):
+            response = await super().get_response(path, scope)
+            response.headers["Cache-Control"] = "public, max-age=86400"
+            response.headers["Access-Control-Allow-Origin"] = "*"
+            return response
+
+    app.mount("/static/dishes", _DishStaticFiles(directory=_STATIC_DISHES_DIR), name="static-dishes")
+
 mount_ruvo_web(app)
 if settings.whatsapp_pilot_driver_id:
     from app.api.whatsapp_pilot import router as whatsapp_pilot_router

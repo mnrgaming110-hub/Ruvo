@@ -1,12 +1,18 @@
 from hashlib import sha256
+import html as html_escape
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from sqlalchemy import func, select
 from starlette.staticfiles import StaticFiles
 
 from app.config import settings
+from app.database import SessionLocal
+from app.models.food import DriverCatalogGrant, FoodItem
+from app.models.food_deleted import DeletedFoodItem
+from app.models.user import User
 from app.services.web_push import public_key
 
 WEB_ROOT = Path(__file__).resolve().parent.parent / "ruvo_web"
@@ -75,20 +81,80 @@ def build_auto_update_script(build_ver: str) -> str:
     )
 
 
-def rewrite_role_html(html: str, role: str, build_ver: str) -> str:
+def _lookup_driver_preview(driver_id: int) -> tuple[str, int] | None:
+    """Return (driver_name, available_dish_count) for Open Graph link previews."""
+    if driver_id <= 0:
+        return None
+    try:
+        with SessionLocal() as db:
+            driver = db.scalar(
+                select(User).where(
+                    User.id == driver_id,
+                    User.role == "driver",
+                    User.is_active.is_(True),
+                    User.is_phone_verified.is_(True),
+                )
+            )
+            if driver is None:
+                return None
+            seller_ids = select(DriverCatalogGrant.seller_id).where(
+                DriverCatalogGrant.driver_id == driver_id
+            )
+            deleted_ids = select(DeletedFoodItem.item_id)
+            dish_count = int(
+                db.scalar(
+                    select(func.count(FoodItem.id)).where(
+                        FoodItem.seller_id.in_(seller_ids),
+                        FoodItem.available.is_(True),
+                        FoodItem.id.notin_(deleted_ids),
+                    )
+                )
+                or 0
+            )
+            return driver.full_name.strip() or "RUVO Rider", dish_count
+    except Exception:
+        return None
+
+
+def rewrite_role_html(
+    html: str,
+    role: str,
+    build_ver: str,
+    *,
+    driver_id: int | None = None,
+    driver_name: str | None = None,
+    dish_count: int | None = None,
+) -> str:
     name = ROLES[role]
-    desc = (
-        "See real food photos, Hot Deals & order in 15 sec. Cash on Delivery!"
-        if role == "order"
-        else "Manage live food orders, menu & GPS deliveries with RUVO Rider."
-    )
     origin = _public_origin()
+    if role == "order" and driver_id and driver_name:
+        safe_driver = html_escape.escape(driver_name, quote=True)
+        og_title = f"{safe_driver} — Live Menu | {name}"
+        if dish_count is not None and dish_count > 0:
+            desc = (
+                f"Browse {dish_count} available dishes from {safe_driver} with real food photos "
+                "& order in 15 sec. Cash on Delivery!"
+            )
+        else:
+            desc = f"See {safe_driver}'s live menu with real food photos & order in 15 sec. Cash on Delivery!"
+        og_url = f"{origin}/app/order/?driver_id={driver_id}"
+    else:
+        og_title = f"{name} — Live Menu"
+        desc = (
+            "See real food photos, Hot Deals & order in 15 sec. Cash on Delivery!"
+            if role == "order"
+            else "Manage live food orders, menu & GPS deliveries with RUVO Rider."
+        )
+        og_url = f"{origin}/app/{role}/"
+    og_image = f"{origin}/app/icons/ruvo-{role}-512.png"
     og_tags = (
         f'<meta property="og:type" content="website">'
-        f'<meta property="og:url" content="{origin}/app/{role}/">'
-        f'<meta property="og:title" content="{name} — Live Menu">'
+        f'<meta property="og:url" content="{og_url}">'
+        f'<meta property="og:title" content="{og_title}">'
         f'<meta property="og:description" content="{desc}">'
-        f'<meta property="og:image" content="{origin}/app/icons/ruvo-{role}-192.png">'
+        f'<meta property="og:image" content="{og_image}">'
+        f'<meta property="og:image:width" content="512">'
+        f'<meta property="og:image:height" content="512">'
     )
     html = html.replace("<title>RUVO</title>", f"<title>{name}</title>{og_tags}")
     html = html.replace(
@@ -122,7 +188,7 @@ def mount_ruvo_web(app: FastAPI) -> None:
     @app.get("/api/app/version", include_in_schema=False)
     def native_app_version():
         origin = _public_origin()
-        latest_build = _env_int("RUVO_LATEST_APP_BUILD", 2077)
+        latest_build = _env_int("RUVO_LATEST_APP_BUILD", 2080)
         min_build = _env_int("RUVO_MIN_APP_BUILD", 2059)
         return JSONResponse(
             {
@@ -169,7 +235,26 @@ def mount_ruvo_web(app: FastAPI) -> None:
 
     @app.get("/app/order/", include_in_schema=False)
     @app.get("/app/order", include_in_schema=False)
-    def order_web():
+    def order_web(
+        driver_id: int | None = Query(default=None, gt=0),
+        rider: int | None = Query(default=None, gt=0),
+    ):
+        target_driver = driver_id or rider
+        if target_driver is not None:
+            preview = _lookup_driver_preview(target_driver)
+            if preview is not None:
+                d_name, d_count = preview
+                return HTMLResponse(
+                    rewrite_role_html(
+                        raw_index,
+                        "order",
+                        build_ver,
+                        driver_id=target_driver,
+                        driver_name=d_name,
+                        dish_count=d_count,
+                    ),
+                    headers=NO_STORE_HEADERS,
+                )
         return role_page("order")
 
     @app.get("/app/rider/", include_in_schema=False)

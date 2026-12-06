@@ -99,7 +99,7 @@ def _send_topic_or_tokens(
         msg_type = payload.get("type", "")
         msg_status = payload.get("status", "")
         is_ring_event = msg_type == "new_order" or (
-            msg_type == "order_status" and msg_status in {"picked_up", "delivered", "arrived"}
+            msg_type == "order_status" and msg_status in {"picked_up", "delivered"}
         )
 
         if is_ring_event:

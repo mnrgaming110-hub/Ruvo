@@ -2,7 +2,7 @@
 
 Tier 2 photo resolver for dishes not matched in the existing RUVO DB catalog:
 1. Optional Pexels API (when PEXELS_API_KEY is configured) -> images.pexels.com
-2. Free zero-key Wikimedia Commons API -> upload.wikimedia.org (640px thumbnails)
+2. Free zero-key Wikimedia Commons API -> upload.wikimedia.org (500px thumbnails)
 
 Filters out non-food files (SVGs, logos, maps, flags, diagrams, tiny icons) and
 runs deduplicated parallel lookups so multi-item menu scans stay fast (< 3s).
@@ -19,6 +19,7 @@ import re
 import httpx
 
 from app.config import settings
+from app.services.menu_importer import is_unreliable_photo_url
 
 logger = logging.getLogger("ruvo.photo_search")
 
@@ -113,7 +114,7 @@ def _search_wikipedia_pageimage(query: str) -> str:
                 "gsrsearch": search_term,
                 "gsrlimit": 5,
                 "prop": "pageimages",
-                "pithumbsize": 640,
+                "pithumbsize": 500,
                 "piprop": "thumbnail",
             },
             headers={"User-Agent": _USER_AGENT},
@@ -143,6 +144,7 @@ def _search_wikipedia_pageimage(query: str) -> str:
         height = int(thumb.get("height") or 0)
         if (
             url.startswith("https://upload.wikimedia.org/")
+            and not is_unreliable_photo_url(url)
             and lower_url.endswith((".jpg", ".jpeg", ".webp"))
             and width >= 240
             and height >= 160
@@ -165,7 +167,7 @@ def _search_wikimedia(query: str) -> str:
                 "gsrlimit": 6,
                 "prop": "imageinfo",
                 "iiprop": "url|mime|size",
-                "iiurlwidth": 640,
+                "iiurlwidth": 500,
             },
             headers={"User-Agent": _USER_AGENT},
             timeout=4.5,
@@ -194,7 +196,7 @@ def _search_wikimedia(query: str) -> str:
         if width < 300 or height < 200:
             continue
         url = _strip_query_params(str(info.get("thumburl") or info.get("url") or ""))
-        if not url.startswith("https://upload.wikimedia.org/"):
+        if not url.startswith("https://upload.wikimedia.org/") or is_unreliable_photo_url(url):
             continue
         lower_title = title.lower()
         score = sum(20 for tok in tokens if tok in lower_title)

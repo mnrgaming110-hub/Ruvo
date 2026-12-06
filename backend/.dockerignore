@@ -1,0 +1,9 @@
+**
+!app/
+!app/**/
+!app/**/*.py
+!app/pilot_web/index.html
+!app/pilot_web/pilot.css
+!app/pilot_web/pilot.js
+!app/ruvo_web/**
+!requirements.txt
