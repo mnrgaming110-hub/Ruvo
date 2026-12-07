@@ -507,7 +507,7 @@ void main() {
     expect(
       tester
           .widget<TextButton>(
-            find.widgetWithText(TextButton, 'Resend code after the cooldown'),
+            find.widgetWithText(TextButton, 'Resend OTP in 60s'),
           )
           .onPressed,
       isNull,
@@ -1259,6 +1259,289 @@ void main() {
       expect(dolphinPill, findsOneWidget);
       expect(find.text('Beef Dolphin Kottu'), findsOneWidget);
       expect(find.text('Beef Curry'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'Sign In and Sign Up submit button is unclipped on compact 360x640 screen, locks while sending, and counts down on 429 / resend',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var sendCalls = 0;
+      var throwRateLimit = false;
+      Completer<({int resendAfter, String channel})>? pendingSend;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RegistrationScreen(
+            role: UserRole.customer,
+            requestEmailCode: (name, email, phone, role, {mode = 'auto'}) {
+              sendCalls++;
+              if (throwRateLimit) {
+                return Future.error(
+                  const RegistrationApiException(
+                    'Too many requests. Please wait 25s and try again.',
+                    statusCode: 429,
+                    retryAfterSeconds: 25,
+                  ),
+                );
+              }
+              pendingSend = Completer<({int resendAfter, String channel})>();
+              return pendingSend!.future;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Sign Up mode button fits completely inside 360x640 viewport without clipping
+      final signUpBtn = find.widgetWithText(
+        FilledButton,
+        'Send OTP & Create Account →',
+      );
+      expect(signUpBtn, findsOneWidget);
+      final signUpRect = tester.getRect(signUpBtn);
+      expect(signUpRect.bottom, lessThanOrEqualTo(640.0));
+      expect(signUpRect.top, greaterThanOrEqualTo(0.0));
+
+      // 2. Switch to Sign In mode -> button fits completely inside 360x640 viewport
+      await tester.tap(find.text('Sign In'));
+      await tester.pumpAndSettle();
+      final signInBtn = find.widgetWithText(
+        FilledButton,
+        'Send OTP & Sign In →',
+      );
+      expect(signInBtn, findsOneWidget);
+      final signInRect = tester.getRect(signInBtn);
+      expect(signInRect.bottom, lessThanOrEqualTo(640.0));
+
+      // Fill phone + email and tap Send OTP -> button locks ('Sending OTP…') preventing double-taps
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), '714253922');
+      await tester.enterText(fields.at(1), 'mnrgaming11.0@gmail.com');
+      await tester.tap(signInBtn);
+      await tester.pump();
+
+      expect(sendCalls, 1);
+      final lockedBtn = find.widgetWithText(FilledButton, 'Sending OTP…');
+      expect(lockedBtn, findsOneWidget);
+      expect(tester.widget<FilledButton>(lockedBtn).onPressed, isNull);
+
+      // Complete OTP send -> navigates to RegistrationCodeScreen with live 30s countdown
+      pendingSend!.complete((resendAfter: 30, channel: 'email'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Verify your email'), findsOneWidget);
+      final resend30 = find.widgetWithText(TextButton, 'Resend OTP in 30s');
+      expect(resend30, findsOneWidget);
+      expect(tester.widget<TextButton>(resend30).onPressed, isNull);
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Resend OTP in 29s'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 29));
+      final resendReady = find.widgetWithText(TextButton, 'Resend OTP');
+      expect(resendReady, findsOneWidget);
+      expect(tester.widget<TextButton>(resendReady).onPressed, isNotNull);
+
+      // Pop back, simulate 429 rate-limit response -> inline error visible, button not clipped, live 25s countdown active
+      await tester.tap(find.text('Wrong phone number or email? Edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField).at(1),
+        'other@gmail.com',
+      );
+      await tester.pump();
+      throwRateLimit = true;
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Send OTP & Sign In →'),
+      );
+      await tester.pump();
+
+      expect(
+        find.text('Too many requests. Please wait 25s and try again.'),
+        findsOneWidget,
+      );
+      final cooldownBtn = find.widgetWithText(
+        FilledButton,
+        'Resend OTP in 25s',
+      );
+      expect(cooldownBtn, findsOneWidget);
+      expect(tester.widget<FilledButton>(cooldownBtn).onPressed, isNull);
+      expect(tester.getRect(cooldownBtn).bottom, lessThanOrEqualTo(640.0));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'Menu search ("ko", "kottu", "roti") searches across all categories, hides floating bottom bar during search focus, and restores selection on clear',
+    (tester) async {
+      // Unit verification of bidirectional Sri Lankan spelling normalization
+      expect(
+        normalizeRuvoMenuSearch('Chicken Kotthu'),
+        normalizeRuvoMenuSearch('chicken kottu'),
+      );
+      expect(
+        normalizeRuvoMenuSearch('Beef Rotti'),
+        normalizeRuvoMenuSearch('beef roti'),
+      );
+      expect(
+        normalizeRuvoMenuSearch('3 Parotta'),
+        normalizeRuvoMenuSearch('3 parota'),
+      );
+
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRuvoTheme(),
+          home: FoodBuyerScreen(
+            token: '',
+            resolvePhotoPath: (p) => p,
+            locate: () async => const <String, Object?>{},
+            request: (path, {body, method, token}) async {
+              if (path == '/api/food/menu') {
+                return {
+                  'drivers': [
+                    {
+                      'id': 13,
+                      'name': 'Husnyyyy',
+                      'availability': 'available',
+                      'seller_ids': [1],
+                    },
+                  ],
+                  'items': [
+                    for (final entry in const [
+                      ('Curries', 'Chicken Curry', 'Half', 170, 101),
+                      (
+                        'String Hoppers',
+                        'Chicken String Hopper Kotthu',
+                        'Normal',
+                        750,
+                        102,
+                      ),
+                      ('Kotthu', 'Veg Kotthu', 'Normal', 350, 103),
+                      (
+                        'Pittu, Rotti & Noodles',
+                        'Beef Rotti',
+                        'Portion',
+                        120,
+                        104,
+                      ),
+                    ])
+                      {
+                        'id': entry.$5,
+                        'seller_id': 1,
+                        'seller_name': 'Husnyyyy Kitchen',
+                        'name': '${entry.$1} · ${entry.$2} · ${entry.$3}',
+                        'preview_dinner': true,
+                        'category': entry.$1,
+                        'dish': entry.$2,
+                        'portion': entry.$3,
+                        'price': entry.$4,
+                        'photo': '',
+                        'available': true,
+                        'sold': 1,
+                      },
+                  ],
+                };
+              }
+              return {'success': true};
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Floating bottom dock is visible before search focus
+      expect(find.text('Combos'), findsOneWidget);
+
+      // Select 'Curries' category -> only Chicken Curry is shown
+      final curriesPill = find.descendant(
+        of: find.byKey(const PageStorageKey<String>('ruvo_cat_bar')),
+        matching: find.text('Curries'),
+      );
+      await tester.ensureVisible(curriesPill);
+      await tester.tap(curriesPill);
+      await tester.pumpAndSettle();
+      expect(find.text('Chicken Curry'), findsOneWidget);
+      expect(find.text('Veg Kotthu'), findsNothing);
+      expect(find.text('Chicken String Hopper Kotthu'), findsNothing);
+
+      // Add Chicken Curry to cart so the orange 'View cart' CTA is active
+      await tester.tap(find.byIcon(Icons.add_rounded).first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('View cart'), findsOneWidget);
+
+      // Focus search box and type "ko" -> floating bottom bar + View cart CTA hide,
+      // and search matches across ALL categories (not restricted to Curries!)
+      final searchField = find.widgetWithText(
+        TextField,
+        'Search kottu, rice, curry…',
+      );
+      await tester.tap(searchField);
+      await tester.enterText(searchField, 'ko');
+      await tester.pumpAndSettle();
+
+      expect(find.text('No dishes match your search.'), findsNothing);
+      expect(find.text('Chicken String Hopper Kotthu'), findsOneWidget);
+      expect(find.text('Veg Kotthu'), findsOneWidget);
+      expect(find.text('Chicken Curry'), findsNothing);
+      // Floating bottom dock & orange View cart CTA are hidden while mobile search is focused
+      expect(find.text('Combos'), findsNothing);
+      expect(find.textContaining('View cart'), findsNothing);
+
+      // Typing "kottu" (and uppercase "KOTTU") matches "Kotthu" dishes
+      await tester.enterText(searchField, 'KOTTU');
+      await tester.pumpAndSettle();
+      expect(find.text('Chicken String Hopper Kotthu'), findsOneWidget);
+      expect(find.text('Veg Kotthu'), findsOneWidget);
+
+      // Typing "roti" matches "Beef Rotti"
+      await tester.enterText(searchField, 'roti');
+      await tester.pumpAndSettle();
+      expect(find.text('Beef Rotti'), findsOneWidget);
+      expect(find.text('Veg Kotthu'), findsNothing);
+
+      // Clearing search via the Clear button restores the previous 'Curries' category selection
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chicken Curry'), findsOneWidget);
+      expect(find.text('Veg Kotthu'), findsNothing);
+
+      // Switching to 'All', searching "ko", and clearing restores all dishes + bottom bar on unfocus
+      final allPill = find.descendant(
+        of: find.byKey(const PageStorageKey<String>('ruvo_cat_bar')),
+        matching: find.text('All'),
+      );
+      await tester.ensureVisible(allPill);
+      await tester.tap(allPill);
+      await tester.pumpAndSettle();
+      expect(find.text('Chicken Curry'), findsOneWidget);
+      expect(find.text('Veg Kotthu'), findsOneWidget);
+
+      await tester.tap(searchField);
+      await tester.enterText(searchField, 'ko');
+      await tester.pumpAndSettle();
+      expect(find.text('Chicken Curry'), findsNothing);
+
+      await tester.enterText(searchField, '');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chicken Curry'), findsOneWidget);
+      expect(find.text('Veg Kotthu'), findsOneWidget);
+      expect(find.text('Combos'), findsOneWidget);
+      expect(find.textContaining('View cart'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

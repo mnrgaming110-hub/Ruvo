@@ -23,6 +23,7 @@ from app.api.food import router as food_router
 from app.api.menu_scan import router as menu_scan_router
 from app.api.ruvo_web import mount_ruvo_web
 from app.services.fcm_push import firebase_push_ready
+from app.services.usage_limits import UsageLimitError
 
 logger = logging.getLogger("ruvo")
 
@@ -126,6 +127,20 @@ if settings.web_app_origin or local_web_origin:
         allow_origin_regex=local_web_origin,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
+        expose_headers=["Retry-After"],
+    )
+
+
+@app.exception_handler(UsageLimitError)
+def handle_usage_limit_error(_request: Request, exc: UsageLimitError):
+    return JSONResponse(
+        status_code=429,
+        content={
+            "success": False,
+            "detail": exc.detail,
+            "retry_after_seconds": exc.retry_after_seconds,
+        },
+        headers={"Retry-After": str(exc.retry_after_seconds)},
     )
 
 

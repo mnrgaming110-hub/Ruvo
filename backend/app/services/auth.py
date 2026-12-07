@@ -23,7 +23,12 @@ from app.core.security import (
 from app.services.email_otp import EmailDeliveryError, send_otp_email
 from app.services.sessions import begin_session
 from app.services.sms import SMSDeliveryError, send_otp_sms
-from app.services.usage_limits import UsageWindow, reserve_usage
+from app.services.usage_limits import (
+    UsageLimitError,
+    UsageWindow,
+    release_usage,
+    reserve_usage,
+)
 from app.services.whatsapp import WhatsAppDeliveryError, send_otp_whatsapp
 
 
@@ -186,9 +191,9 @@ def verify_registration_otp(
         db.delete(record)
         db.commit()
 
-        raise HTTPException(
-            429,
-            "Maximum attempts reached. Request a new OTP."
+        raise UsageLimitError(
+            retry_after_seconds=settings.otp_resend_seconds,
+            detail="Maximum attempts reached. Request a new OTP.",
         )
 
     record.attempts += 1
@@ -441,29 +446,25 @@ async def request_email_otp(
         raise HTTPException(400, "Enter your full name.")
 
     subject = _requester_subject(requester)
-    recipient_key = f"{email[:48]}:{phone}"
-    reserve_usage(db, "email_otp_recipient", recipient_key, 1, settings.otp_resend_seconds)
+    email_key = email[:64]
+    account_limit = settings.otp_requests_per_account_10m
+    reserve_usage(db, "email_otp_phone", phone, account_limit, 600)
+    reserve_usage(db, "email_otp_addr", email_key, account_limit, 600)
     reserve_usage(db, "otp_requester", subject, settings.otp_requests_per_ip_hour, 3600)
     reserve_usage(db, "otp_global", "", settings.otp_requests_global_hour, 3600)
-
-    recipient_window = select(UsageWindow.expires_at).where(
-        UsageWindow.scope == "email_otp_recipient",
-        UsageWindow.subject == recipient_key,
-    )
-    reserved_until = db.scalar(recipient_window)
     db.commit()
 
     otp = generate_otp()
     try:
         await send_otp_email(email, otp)
     except EmailDeliveryError:
+        release_usage(db, "email_otp_phone", phone)
+        release_usage(db, "email_otp_addr", email_key)
+        db.commit()
         raise HTTPException(
             503,
             "Verification email could not be sent. Try again after the resend cooldown.",
         )
-
-    if db.scalar(recipient_window.with_for_update()) != reserved_until:
-        raise HTTPException(409, "A newer code was requested. Use the latest code.")
 
     db.execute(delete(EmailOTPVerification).where(EmailOTPVerification.email == email))
     db.add(
@@ -518,7 +519,10 @@ def verify_email_otp(
     if record.attempts >= settings.otp_max_attempts:
         db.delete(record)
         db.commit()
-        raise HTTPException(429, "Maximum attempts reached. Request a new OTP.")
+        raise UsageLimitError(
+            retry_after_seconds=settings.otp_resend_seconds,
+            detail="Maximum attempts reached. Request a new OTP.",
+        )
 
     record.attempts += 1
     if not verify_otp_hash(email, otp, record.otp_hash):

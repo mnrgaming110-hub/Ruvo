@@ -69,6 +69,17 @@ String _shareDishLabel(Object? raw) {
   return text;
 }
 
+/// Rider display name for the share header. Strips WhatsApp formatting
+/// characters so a name can never break the bold header, and caps length.
+String _shareRiderLabel(String? raw) {
+  final cleaned = (raw ?? '')
+      .replaceAll(RegExp(r'[*_~`\r\n]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (cleaned.isEmpty) return '';
+  return cleaned.length > 28 ? cleaned.substring(0, 28).trim() : cleaned;
+}
+
 String _shareBaseDishKey(Object? raw) {
   final text = (raw ?? '').toString().trim();
   if (text.isEmpty) return '';
@@ -105,12 +116,38 @@ List<Map<String, dynamic>> _pickDistinctDishes(
       if (pNew < pOld) bestByBase[key] = item;
     }
   }
-  return [for (final k in order.take(maxCount)) bestByBase[k]!];
+  // Spread picks across categories (round-robin) so a share never shows 4
+  // dishes from one category when other categories are available.
+  final byCategory = <String, List<String>>{};
+  for (final key in order) {
+    final item = bestByBase[key]!;
+    final rawName = (item['name'] ?? '').toString();
+    final rawCategory = (item['category'] as String?)?.trim() ?? '';
+    final category =
+        (rawCategory.isNotEmpty ? rawCategory : rawName.split(' · ').first)
+            .toLowerCase();
+    byCategory.putIfAbsent(category, () => []).add(key);
+  }
+  final picked = <String>[];
+  var round = 0;
+  while (picked.length < maxCount) {
+    var added = false;
+    for (final keys in byCategory.values) {
+      if (round < keys.length && picked.length < maxCount) {
+        picked.add(keys[round]);
+        added = true;
+      }
+    }
+    if (!added) break;
+    round++;
+  }
+  return [for (final k in picked) bestByBase[k]!];
 }
 
 String buildRuvoWhatsAppMenuShareText(
   List<Map<String, dynamic>> items, {
   int? driverId,
+  String? driverName,
   String? cutoffLabel,
   DateTime? cutoffAt,
   String orderUrl = 'https://ruvo-staging.de.deplexo.com/app/order/',
@@ -146,7 +183,12 @@ String buildRuvoWhatsAppMenuShareText(
       '*$mealTitle Orders Open ⏰ Order before ${formatRuvoCutoffClock(cutoffAt)}!*',
     );
   } else {
-    buf.writeln('*Today\'s Live Menu + Hot Deals 🔥🍛*');
+    final riderLabel = _shareRiderLabel(driverName);
+    buf.writeln(
+      riderLabel.isEmpty
+          ? '*Today\'s Live Menu + Hot Deals 🔥*'
+          : '*$riderLabel\'s Live Menu + Hot Deals 🔥*',
+    );
   }
   if (previewItems.isNotEmpty) {
     for (final item in previewItems) {

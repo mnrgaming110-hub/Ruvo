@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'dart:math';
@@ -96,6 +97,20 @@ String? _photoUrl(Map<String, dynamic> item, String Function(String) resolve) {
 
 String _unchangedPhotoPath(String path) => path;
 
+/// Normalizes Sri Lankan food spelling variants ('kottu'/'kotthu'/'kothu',
+/// 'roti'/'rotti', 'parota'/'parotta'/'paratha') for case-insensitive search.
+String normalizeRuvoMenuSearch(String input) {
+  var s = input.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (s.isEmpty) return '';
+  s = s
+      .replaceAll(RegExp(r'\bkot+h*u\b'), 'kottu')
+      .replaceAll(RegExp(r'\bkot+h$'), 'kott')
+      .replaceAll(RegExp(r'\brot+i\b'), 'roti')
+      .replaceAll(RegExp(r'\brot+$'), 'rot')
+      .replaceAll(RegExp(r'\bp[ao]r[ao]t+h?a\b'), 'parota');
+  return s;
+}
+
 typedef _DinnerDetails = ({String category, String dish, String portion});
 
 _DinnerDetails? _dinnerDetails(Map<String, dynamic> item) {
@@ -126,12 +141,22 @@ class _MenuDish {
     (total, item) => total + (item['sold'] as num? ?? 0).round(),
   );
 
-  bool matches(String query) =>
-      name.toLowerCase().contains(query) ||
-      (dinner?.category.toLowerCase().contains(query) ?? false) ||
-      variants.any(
-        (item) => (item['name'] as String).toLowerCase().contains(query),
-      );
+  bool matches(String query) {
+    final trimmed = query.trim().toLowerCase();
+    if (trimmed.isEmpty) return true;
+    final rawHaystack = [
+      name,
+      dinner?.category ?? '',
+      for (final item in variants) (item['name'] as String? ?? ''),
+    ].join(' ').toLowerCase();
+    if (rawHaystack.contains(trimmed)) return true;
+    final normQuery = normalizeRuvoMenuSearch(trimmed);
+    if (normQuery.isEmpty) return true;
+    final normHaystack = normalizeRuvoMenuSearch(rawHaystack);
+    if (normHaystack.contains(normQuery)) return true;
+    final tokens = normQuery.split(' ').where((t) => t.isNotEmpty);
+    return tokens.every(normHaystack.contains);
+  }
 }
 
 class FoodBuyerScreen extends StatefulWidget {
@@ -219,6 +244,9 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
   }
 
   String _search = '';
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  bool _searchFocused = false;
   String? _category;
   bool _loading = true;
   bool _failed = false;
@@ -229,12 +257,53 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
   bool _fetching = false;
   bool _checkoutOpen = false;
   String? _orderingComboId;
+  final Map<String, String> _pendingComboRequestKeys = {};
   List<SavedFoodCombo> _combos = [];
   Timer? _menuPoll;
   StreamSubscription<Map<int, Map<String, dynamic>>>? _liveRidersSub;
   Map<int, Map<String, dynamic>> _liveRiderOverrides = const {};
   final Map<int, Object?> _liveRiderUpdatedMarkers = {};
   bool _hasInitialLiveRiders = false;
+
+  DateTime? _parseLiveDateTime(Object? raw) {
+    if (raw is DateTime) return raw.toUtc();
+    if (raw is String && raw.isNotEmpty) return DateTime.tryParse(raw)?.toUtc();
+    try {
+      final dynamic dyn = raw;
+      final dt = dyn?.toDate();
+      if (dt is DateTime) return dt.toUtc();
+    } catch (_) {}
+    return null;
+  }
+
+  String _resolveEffectiveLiveStatus(
+    Map<String, dynamic> live, {
+    String? backendStatus,
+    String? orderCutoffAt,
+    String? backendUpdatedAt,
+  }) {
+    final nowUtc = DateTime.now().toUtc();
+    final cutoffUtc = _parseLiveDateTime(orderCutoffAt);
+    if (cutoffUtc != null && !cutoffUtc.isAfter(nowUtc)) {
+      return 'unavailable';
+    }
+    final liveUpdatedUtc = _parseLiveDateTime(live['updated_at']);
+    final backendUpdatedUtc = _parseLiveDateTime(backendUpdatedAt);
+    if (backendStatus != null &&
+        liveUpdatedUtc != null &&
+        backendUpdatedUtc != null &&
+        liveUpdatedUtc.isBefore(backendUpdatedUtc)) {
+      return backendStatus;
+    }
+    var status = (live['status'] as String?) ?? backendStatus ?? 'available';
+    if (status == 'break_time' || status == 'unavailable') {
+      final returnUtc = _parseLiveDateTime(live['return_at']);
+      if (returnUtc != null && !returnUtc.isAfter(nowUtc)) {
+        status = 'available';
+      }
+    }
+    return status;
+  }
 
   List<Map<String, dynamic>> _mergeLiveRiders(
     List<Map<String, dynamic>> base,
@@ -245,7 +314,12 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
         if (_liveRiderOverrides[driver['id']] case final live?)
           {
             ...driver,
-            if (live['status'] is String) 'availability': live['status'],
+            'availability': _resolveEffectiveLiveStatus(
+              live,
+              backendStatus: driver['availability'] as String?,
+              orderCutoffAt: driver['order_cutoff_at'] as String?,
+              backendUpdatedAt: driver['availability_updated_at'] as String?,
+            ),
           }
         else
           driver,
@@ -259,6 +333,14 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _searchFocusNode.addListener(_onSearchFocusChanged);
+    final webQueryDriverId = kIsWeb
+        ? int.tryParse(
+            Uri.base.queryParameters['driver_id'] ??
+                Uri.base.queryParameters['rider'] ??
+                '',
+          )
+        : null;
     if (_lockedGuestDriverId case final lockedId?) {
       _driverId = lockedId;
     } else if (!_isGuest) {
@@ -266,9 +348,12 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
         _quantities.addAll(FoodBuyerScreen._handoffGuestCart);
         FoodBuyerScreen._handoffGuestCart.clear();
       }
-      _driverId = FoodBuyerScreen._handoffGuestDriverId ?? widget.initialDriverId;
+      _driverId =
+          FoodBuyerScreen._handoffGuestDriverId ??
+          widget.initialDriverId ??
+          webQueryDriverId;
       FoodBuyerScreen._handoffGuestDriverId = null;
-    } else if (widget.initialDriverId case final initId?) {
+    } else if ((widget.initialDriverId ?? webQueryDriverId) case final initId?) {
       _driverId = initId;
     }
     _load();
@@ -359,6 +444,20 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
     }
   }
 
+  void _onSearchFocusChanged() {
+    final hasFocus = _searchFocusNode.hasFocus;
+    if (_searchFocused != hasFocus && mounted) {
+      setState(() => _searchFocused = hasFocus);
+    }
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    if (_search.isNotEmpty) {
+      setState(() => _search = '');
+    }
+  }
+
   @override
   void dispose() {
     if (_isGuest && (_quantities.isNotEmpty || _driverId != null)) {
@@ -368,6 +467,10 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       FoodBuyerScreen._handoffGuestDriverId = _driverId;
     }
     WidgetsBinding.instance.removeObserver(this);
+    _searchFocusNode
+      ..removeListener(_onSearchFocusChanged)
+      ..dispose();
+    _searchController.dispose();
     _menuPoll?.cancel();
     unawaited(_liveRidersSub?.cancel());
     super.dispose();
@@ -598,7 +701,14 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
           deliveryFee: (chosenDriver?['delivery_fee'] as int?) ?? 250,
           driverName: chosenDriver?['name'] as String?,
           initialDriverStatus: chosenDriver?['availability'] as String?,
+          driverOrderCutoffAt: chosenDriver?['order_cutoff_at'] as String?,
+          driverAvailabilityUpdatedAt:
+              chosenDriver?['availability_updated_at'] as String?,
           sellerDriverIds: sellerDriverIds,
+          sellerDriversMeta: {
+            for (final d in _drivers)
+              if (d['id'] is int) d['id'] as int: d,
+          },
           savedDelivery: savedDelivery,
           deliveryStorageKey: key,
           onSaveCombo: _saveComboToStore,
@@ -633,6 +743,50 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
     _orderListKey.currentState?._refresh();
   }
 
+  String _canonicalGroupToken(String raw) {
+    final cleaned = raw.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    return cleaned
+        .replaceAll(RegExp(r'\bkotht?hu\b|\bkottu\b'), 'kotthu')
+        .replaceAll(RegExp(r'\broti\b'), 'rotti')
+        .replaceAll(RegExp(r'\b(?:parota|parata|paratha|paratta|porotta)\b'), 'parotta');
+  }
+
+  String _canonicalPortionKey(String raw) {
+    final p = raw.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    if (p == 'regular' || p == 'norm') return 'normal';
+    if (p == 'single serving' || p == 'single' || p == 'standard') return 'single';
+    return p;
+  }
+
+  int _portionOrder(String raw) {
+    return switch (_canonicalPortionKey(raw)) {
+      'half' => 0,
+      'small' => 1,
+      'normal' => 2,
+      'medium' => 3,
+      'full' => 4,
+      'large' => 5,
+      'family' => 6,
+      'jumbo' => 7,
+      _ => 10,
+    };
+  }
+
+  bool _isBetterVariant(Map<String, dynamic> candidate, Map<String, dynamic> current) {
+    final candAvail = candidate['available'] == true;
+    final currAvail = current['available'] == true;
+    if (candAvail != currAvail) return candAvail;
+    final candOffer = _itemHasLiveOffer(candidate);
+    final currOffer = _itemHasLiveOffer(current);
+    if (candOffer != currOffer) return candOffer;
+    final candPrice = (candidate['price'] as num?)?.toInt() ?? 1 << 30;
+    final currPrice = (current['price'] as num?)?.toInt() ?? 1 << 30;
+    if (candPrice != currPrice) return candPrice < currPrice;
+    final candId = (candidate['id'] as num?)?.toInt() ?? 0;
+    final currId = (current['id'] as num?)?.toInt() ?? 0;
+    return candId > currId;
+  }
+
   List<_MenuDish> _groupMenu() {
     final dishes = <_MenuDish>[];
     final dinnerDishes = <(Object?, Object?, String, String), _MenuDish>{};
@@ -647,8 +801,8 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       final key = (
         item['seller_id'],
         item['pickup_group'],
-        dinner.category,
-        dinner.dish,
+        _canonicalGroupToken(dinner.category),
+        _canonicalGroupToken(dinner.dish),
       );
       final existing = dinnerDishes[key];
       if (existing != null) {
@@ -660,7 +814,29 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       }
     }
     for (final dish in dinnerDishes.values) {
-      dish.variants.sort((a, b) => (a['id'] as int).compareTo(b['id'] as int));
+      final byPortion = <String, Map<String, dynamic>>{};
+      for (final variant in dish.variants) {
+        final pKey = _canonicalPortionKey(_dinnerDetails(variant)?.portion ?? '');
+        final prev = byPortion[pKey];
+        if (prev == null || _isBetterVariant(variant, prev)) {
+          byPortion[pKey] = variant;
+        }
+      }
+      final deduped = byPortion.values.toList()
+        ..sort((a, b) {
+          final pa = _portionOrder(_dinnerDetails(a)?.portion ?? '');
+          final pb = _portionOrder(_dinnerDetails(b)?.portion ?? '');
+          if (pa != pb) return pa.compareTo(pb);
+          final priceA = (a['price'] as num?)?.toInt() ?? 0;
+          final priceB = (b['price'] as num?)?.toInt() ?? 0;
+          if (priceA != priceB) return priceA.compareTo(priceB);
+          return ((a['id'] as num?)?.toInt() ?? 0).compareTo(
+            (b['id'] as num?)?.toInt() ?? 0,
+          );
+        });
+      dish.variants
+        ..clear()
+        ..addAll(deduped);
     }
     return dishes;
   }
@@ -670,7 +846,12 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
     bool bestSellers = false,
     bool combos = false,
   }) {
+    _searchFocusNode.unfocus();
     setState(() {
+      if (_search.isNotEmpty) {
+        _searchController.clear();
+        _search = '';
+      }
       _showingCombos = combos;
       _category = combos ? null : category;
       _bestSellers = combos ? false : bestSellers;
@@ -853,6 +1034,8 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       );
       return;
     }
+    // Lock immediately before async storage read to prevent double-tap duplicate orders.
+    setState(() => _orderingComboId = combo.id);
     final savedDelivery = await _readSavedDelivery();
     if (!mounted) return;
     final address = (combo.address != null && combo.address!.trim().length >= 3)
@@ -864,6 +1047,7 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
 
     // If customer has never saved a delivery address yet, open checkout once pre-filled.
     if (address == null || address.length < 3) {
+      setState(() => _orderingComboId = null);
       final menuById = {for (final m in _menu) m['id']: m};
       final checkoutItems = [
         for (final ci in combo.items) ?menuById[ci.itemId],
@@ -894,7 +1078,14 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
             deliveryFee: (driver?['delivery_fee'] as int?) ?? 250,
             driverName: eval.riderName,
             initialDriverStatus: driver?['availability'] as String?,
+            driverOrderCutoffAt: driver?['order_cutoff_at'] as String?,
+            driverAvailabilityUpdatedAt:
+                driver?['availability_updated_at'] as String?,
             sellerDriverIds: sellerDriverIds,
+            sellerDriversMeta: {
+              for (final d in _drivers)
+                if (d['id'] is int) d['id'] as int: d,
+            },
             initialNote: combo.note,
             savedDelivery: savedDelivery,
             deliveryStorageKey: widget.deliveryStorageKey,
@@ -927,13 +1118,15 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
     }
 
     // TRUE 1-TAP DIRECT ORDER — nothing in between!
-    setState(() => _orderingComboId = combo.id);
     try {
       final random = Random.secure();
-      final reqKey = List.generate(
-        24,
-        (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-      ).join();
+      final reqKey = _pendingComboRequestKeys.putIfAbsent(
+        combo.id,
+        () => List.generate(
+          24,
+          (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+        ).join(),
+      );
       final response = await widget.request(
         '/api/food/orders',
         token: widget.token,
@@ -950,21 +1143,25 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
           },
         },
       );
+      _pendingComboRequestKeys.remove(combo.id);
       final orderMap = response['order'] is Map<String, dynamic>
           ? response['order'] as Map<String, dynamic>
           : response;
       final createdId = orderMap['id'];
-      final assignedDriver = combo.driverId ?? orderMap['driver_id'];
+      final rawAssignedDriver = combo.driverId ?? orderMap['driver_id'];
+      final assignedDriver = rawAssignedDriver is num
+          ? rawAssignedDriver.toInt()
+          : null;
       if (createdId is int) {
         unawaited(
           RuvoFirebase.publishOrderLive(
             orderId: createdId,
             status: 'pending',
-            driverId: assignedDriver is int ? assignedDriver : null,
+            driverId: assignedDriver,
           ),
         );
       }
-      if (assignedDriver is int) {
+      if (assignedDriver != null) {
         unawaited(
           RuvoFirebase.pingRiderNewOrder(
             driverId: assignedDriver,
@@ -1029,10 +1226,12 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       for (final dish in dishes)
         if (dish.dinner case final _DinnerDetails dinner) dinner.category,
     }.toList()..sort();
+    final hasSearch = _search.isNotEmpty;
     final matches = dishes
         .where(
           (dish) =>
-              (_category == null ||
+              (hasSearch ||
+                  _category == null ||
                   (_category == '__offers__'
                       ? dish.variants.any(_itemHasLiveOffer)
                       : dish.dinner?.category == _category)) &&
@@ -1055,8 +1254,12 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
     final total = _menu.fold<int>(0, (sum, item) {
       return sum + (item['price'] as int) * (_quantities[item['id']] ?? 0);
     });
+    final keyboardOpen =
+        MediaQuery.viewInsetsOf(context).bottom > 0 ||
+        (_searchFocused && MediaQuery.sizeOf(context).width < 768);
     return Scaffold(
       backgroundColor: RuvoColors.background,
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         backgroundColor: RuvoColors.background,
         foregroundColor: RuvoColors.text,
@@ -1148,7 +1351,9 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
           ),
         ],
       ),
-      bottomNavigationBar: SafeArea(
+      bottomNavigationBar: keyboardOpen
+          ? null
+          : SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
@@ -1308,6 +1513,7 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
           RefreshIndicator(
             onRefresh: () => _load(silent: false),
             child: CustomScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverPadding(
@@ -1649,37 +1855,52 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
           ],
           if (!_showingCombos)
             TextField(
+              controller: _searchController,
+              focusNode: _searchFocusNode,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _searchFocusNode.unfocus(),
               decoration: InputDecoration(
                 hintText: 'Search kottu, rice, curry…',
-              prefixIcon: const Icon(
-                Icons.search_rounded,
-                color: RuvoColors.orange,
-              ),
-              filled: true,
-              fillColor: RuvoColors.white,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 14,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(18),
-                borderSide: const BorderSide(color: RuvoColors.cardBorder),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(18),
-                borderSide: const BorderSide(color: RuvoColors.cardBorder),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(18),
-                borderSide: const BorderSide(
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
                   color: RuvoColors.orange,
-                  width: 1.6,
+                ),
+                suffixIcon: _search.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: RuvoColors.muted,
+                        ),
+                        onPressed: _clearSearch,
+                      )
+                    : null,
+                filled: true,
+                fillColor: RuvoColors.white,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: const BorderSide(color: RuvoColors.cardBorder),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: const BorderSide(color: RuvoColors.cardBorder),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: const BorderSide(
+                    color: RuvoColors.orange,
+                    width: 1.6,
+                  ),
                 ),
               ),
+              onChanged: (value) =>
+                  setState(() => _search = value.trim().toLowerCase()),
             ),
-            onChanged: (value) =>
-                setState(() => _search = value.trim().toLowerCase()),
-          ),
           const SizedBox(height: 10),
           if (!_showingCombos) ...[
             (() {
@@ -1722,26 +1943,26 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
                   children: [
                     _CategoryPill(
                       label: 'All',
-                      selected: !_bestSellers && _category == null,
+                      selected: hasSearch || (!_bestSellers && _category == null),
                       onTap: () => _selectCategory(null, bestSellers: false),
                     ),
                     if (_menu.any(_itemHasLiveOffer))
                       _CategoryPill(
                         label:
                             '🔥 Offers (${_menu.where(_itemHasLiveOffer).length})',
-                        selected: _category == '__offers__',
+                        selected: !hasSearch && _category == '__offers__',
                         onTap: () =>
                             _selectCategory('__offers__', bestSellers: false),
                       ),
                     _CategoryPill(
                       label: '★ Best sellers',
-                      selected: _bestSellers && _category == null,
+                      selected: !hasSearch && _bestSellers && _category == null,
                       onTap: () => _selectCategory(null, bestSellers: true),
                     ),
                     for (final category in categories)
                       _CategoryPill(
                         label: category,
-                        selected: _category == category,
+                        selected: !hasSearch && _category == category,
                         onTap: () =>
                             _selectCategory(category, bestSellers: false),
                       ),
@@ -2881,17 +3102,23 @@ class _StyleADishGridTileState extends State<_StyleADishGridTile> {
                                     ),
                                   ),
                                   alignment: Alignment.center,
-                                  child: Text(
-                                    _dinnerDetails(variants[i])?.portion ??
-                                        'Option ${i + 1}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w800,
-                                      color: i == safeIdx
-                                          ? RuvoColors.orangeDark
-                                          : RuvoColors.muted,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      _dinnerDetails(variants[i])?.portion ??
+                                          'Option ${i + 1}',
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: i == safeIdx
+                                            ? RuvoColors.orangeDark
+                                            : RuvoColors.muted,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -3464,9 +3691,12 @@ class _FoodCheckout extends StatefulWidget {
     this.driverId,
     this.driverName,
     this.initialDriverStatus,
+    this.driverOrderCutoffAt,
+    this.driverAvailabilityUpdatedAt,
     required this.deliveryFee,
     this.initialNote,
     this.sellerDriverIds = const [],
+    this.sellerDriversMeta = const {},
     this.savedDelivery,
     this.deliveryStorageKey,
     this.onSaveCombo,
@@ -3485,9 +3715,12 @@ class _FoodCheckout extends StatefulWidget {
   final int? driverId;
   final String? driverName;
   final String? initialDriverStatus;
+  final String? driverOrderCutoffAt;
+  final String? driverAvailabilityUpdatedAt;
   final int deliveryFee;
   final String? initialNote;
   final List<int> sellerDriverIds;
+  final Map<int, Map<String, dynamic>> sellerDriversMeta;
   final Future<void> Function(SavedFoodCombo combo)? onSaveCombo;
 
   @override
@@ -3530,6 +3763,46 @@ class _FoodCheckoutState extends State<_FoodCheckout> {
     return null;
   }
 
+  DateTime? _parseTs(Object? raw) {
+    if (raw is DateTime) return raw.toUtc();
+    if (raw is String && raw.isNotEmpty) return DateTime.tryParse(raw)?.toUtc();
+    try {
+      final dynamic dyn = raw;
+      final dt = dyn?.toDate();
+      if (dt is DateTime) return dt.toUtc();
+    } catch (_) {}
+    return null;
+  }
+
+  String _resolveCheckoutLiveStatus(
+    Map<String, dynamic> live, {
+    String? backendStatus,
+    String? orderCutoffAt,
+    String? backendUpdatedAt,
+  }) {
+    final nowUtc = DateTime.now().toUtc();
+    final cutoffUtc = _parseTs(orderCutoffAt);
+    if (cutoffUtc != null && !cutoffUtc.isAfter(nowUtc)) {
+      return 'unavailable';
+    }
+    final liveUpdatedUtc = _parseTs(live['updated_at']);
+    final backendUpdatedUtc = _parseTs(backendUpdatedAt);
+    if (backendStatus != null &&
+        liveUpdatedUtc != null &&
+        backendUpdatedUtc != null &&
+        liveUpdatedUtc.isBefore(backendUpdatedUtc)) {
+      return backendStatus;
+    }
+    var status = (live['status'] as String?) ?? backendStatus ?? 'available';
+    if (status == 'break_time' || status == 'unavailable') {
+      final returnUtc = _parseTs(live['return_at']);
+      if (returnUtc != null && !returnUtc.isAfter(nowUtc)) {
+        status = 'available';
+      }
+    }
+    return status;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -3538,13 +3811,30 @@ class _FoodCheckoutState extends State<_FoodCheckout> {
       if (widget.driverId case final did?) {
         final live = liveMap[did];
         if (live != null && live['status'] is String) {
-          setState(() => _liveDriverStatus = live['status'] as String);
+          final resolved = _resolveCheckoutLiveStatus(
+            live,
+            backendStatus: widget.initialDriverStatus,
+            orderCutoffAt: widget.driverOrderCutoffAt,
+            backendUpdatedAt: widget.driverAvailabilityUpdatedAt,
+          );
+          setState(() => _liveDriverStatus = resolved);
         }
       } else if (widget.sellerDriverIds.isNotEmpty) {
-        final tracked = [
-          for (final did in widget.sellerDriverIds)
-            if (liveMap[did] case final live?) live['status'] as String?,
-        ];
+        final tracked = <String?>[];
+        for (final did in widget.sellerDriverIds) {
+          final live = liveMap[did];
+          if (live != null) {
+            final meta = widget.sellerDriversMeta[did];
+            tracked.add(
+              _resolveCheckoutLiveStatus(
+                live,
+                backendStatus: meta?['availability'] as String?,
+                orderCutoffAt: meta?['order_cutoff_at'] as String?,
+                backendUpdatedAt: meta?['availability_updated_at'] as String?,
+              ),
+            );
+          }
+        }
         if (tracked.length == widget.sellerDriverIds.length) {
           final anyFree = tracked.any((s) => s == null || s == 'available');
           setState(() => _allSellerDriversUnavailable = !anyFree);
@@ -3638,18 +3928,40 @@ class _FoodCheckoutState extends State<_FoodCheckout> {
     ];
   }
 
+  String _canonCheckoutDish(String raw) => raw
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll(RegExp(r'\bkotht?hu\b|\bkottu\b'), 'kotthu')
+      .replaceAll(RegExp(r'\broti\b'), 'rotti')
+      .replaceAll(RegExp(r'\b(?:parota|parata|paratha|paratta|porotta)\b'), 'parotta');
+
   List<Map<String, dynamic>> _siblingPortions(Map<String, dynamic> item) {
     final details = _dinnerDetails(item);
     if (details == null || widget.allMenuItems.isEmpty) return const [];
     final sellerId = item['seller_id'];
-    final siblings = [
-      for (final other in widget.allMenuItems)
-        if (other['seller_id'] == sellerId &&
-            other['available'] == true &&
-            _dinnerDetails(other)?.dish == details.dish &&
-            _dinnerDetails(other)?.category == details.category)
-          other,
-    ];
+    final targetDish = _canonCheckoutDish(details.dish);
+    final targetCat = _canonCheckoutDish(details.category);
+    final byPortion = <String, Map<String, dynamic>>{};
+    for (final other in widget.allMenuItems) {
+      if (other['seller_id'] != sellerId || other['available'] != true) {
+        continue;
+      }
+      final od = _dinnerDetails(other);
+      if (od == null) continue;
+      if (_canonCheckoutDish(od.dish) != targetDish ||
+          _canonCheckoutDish(od.category) != targetCat) {
+        continue;
+      }
+      final pKey = od.portion.trim().toLowerCase();
+      final prev = byPortion[pKey];
+      if (prev == null ||
+          ((other['price'] as num?)?.toInt() ?? 1 << 30) <
+              ((prev['price'] as num?)?.toInt() ?? 1 << 30)) {
+        byPortion[pKey] = other;
+      }
+    }
+    final siblings = byPortion.values.toList();
     return siblings.length > 1 ? siblings : const [];
   }
 
@@ -3736,17 +4048,20 @@ class _FoodCheckoutState extends State<_FoodCheckout> {
           ? response['order'] as Map<String, dynamic>
           : response;
       final createdId = orderMap['id'];
-      final assignedDriver = widget.driverId ?? orderMap['driver_id'];
+      final rawAssignedDriver = widget.driverId ?? orderMap['driver_id'];
+      final assignedDriver = rawAssignedDriver is num
+          ? rawAssignedDriver.toInt()
+          : null;
       if (createdId is int) {
         unawaited(
           RuvoFirebase.publishOrderLive(
             orderId: createdId,
             status: 'pending',
-            driverId: assignedDriver is int ? assignedDriver : null,
+            driverId: assignedDriver,
           ),
         );
       }
-      if (assignedDriver is int) {
+      if (assignedDriver != null) {
         unawaited(
           RuvoFirebase.pingRiderNewOrder(
             driverId: assignedDriver,
@@ -4738,7 +5053,8 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
             _ => null,
           };
           if (alertBody != null) {
-            if (status == 'picked_up' || status == 'delivered') {
+            final isRingStatus = status == 'picked_up' || status == 'delivered';
+            if (isRingStatus) {
               unawaited(
                 RuvoRing.playIfEnabled(
                   'customer',
@@ -4746,13 +5062,21 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
                 ),
               );
             }
-            unawaited(
-              RuvoFirebase.showLocalAlert(
-                id: id,
-                title: 'RUVO Order #$id',
-                body: alertBody,
-              ),
-            );
+            // On Android, RuvoRingService posts the native ring notification for
+            // ring-worthy statuses; avoid posting a second overlapping alert.
+            final skipAndroidRingAlert =
+                !kIsWeb &&
+                defaultTargetPlatform == TargetPlatform.android &&
+                isRingStatus;
+            if (!skipAndroidRingAlert) {
+              unawaited(
+                RuvoFirebase.showLocalAlert(
+                  id: id,
+                  title: 'RUVO Order #$id',
+                  body: alertBody,
+                ),
+              );
+            }
           }
         }
         _knownOrderStatuses[id] = status;
@@ -5637,7 +5961,7 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
                                 Text('${quantities[item['id']]}'),
                                 IconButton(
                                   tooltip: 'Increase quantity',
-                                  onPressed: quantities[item['id']] == 99
+                                  onPressed: (quantities[item['id']] ?? 0) >= 20
                                       ? null
                                       : () => update(
                                           () => quantities.update(
@@ -5672,7 +5996,7 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
     if (!mounted || confirmed != true || _updating) return;
     setState(() => _updating = true);
     try {
-      await widget.request(
+      final response = await widget.request(
         '/api/food/orders/${order['id']}/change',
         token: widget.token,
         body: cancel
@@ -5684,8 +6008,12 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
                 },
               },
       );
+      final updatedOrder = response['order'] is Map<String, dynamic>
+          ? response['order'] as Map<String, dynamic>
+          : null;
       final orderId = order['id'];
-      final driverId = order['driver_id'];
+      final rawDriverId = updatedOrder?['driver_id'] ?? order['driver_id'];
+      final driverId = rawDriverId is num ? rawDriverId.toInt() : null;
       if (orderId is int && cancel) {
         _knownOrderStatuses[orderId] = 'cancelled';
       }
@@ -5693,12 +6021,12 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
         unawaited(
           RuvoFirebase.publishOrderLive(
             orderId: orderId,
-            status: cancel ? 'cancelled' : 'updated',
-            driverId: driverId is int ? driverId : null,
+            status: cancel ? 'cancelled' : 'pending',
+            driverId: driverId,
           ),
         );
       }
-      if (driverId is int) {
+      if (driverId != null) {
         unawaited(
           RuvoFirebase.pingRiderNewOrder(
             driverId: driverId,
@@ -6200,6 +6528,7 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
                     onPressed: () => openRuvoWhatsApp(
                       context,
                       order['driver_phone'] as String,
+                      message: 'Hi, regarding my RUVO Order #${order['id']}.',
                     ),
                     icon: const Icon(Icons.chat_outlined, size: 18),
                     label: const Text('WhatsApp rider'),

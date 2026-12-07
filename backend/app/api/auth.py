@@ -34,41 +34,57 @@ router = APIRouter(
 _TRUSTED_PROXY_NETS = (
     ipaddress.ip_network("127.0.0.0/8"),
     ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("100.64.0.0/10"),
     ipaddress.ip_network("172.16.0.0/12"),
     ipaddress.ip_network("192.168.0.0/16"),
     ipaddress.ip_network("::1/128"),
     ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
 )
 
 
-def _is_trusted_proxy(host: str) -> bool:
-    if not host:
-        return False
+def _parse_ip(raw: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    candidate = raw.strip()
+    if not candidate:
+        return None
     try:
-        addr = ipaddress.ip_address(host)
-        return any(addr in net for net in _TRUSTED_PROXY_NETS)
+        addr = ipaddress.ip_address(candidate)
+        if addr.version == 6 and addr.ipv4_mapped:
+            addr = addr.ipv4_mapped
+        return addr
     except ValueError:
+        return None
+
+
+def _is_trusted_proxy(host: str) -> bool:
+    addr = _parse_ip(host)
+    if addr is None:
         return False
+    return any(addr in net for net in _TRUSTED_PROXY_NETS)
 
 
 def _client_ip(request: Request) -> str:
     peer = (request.client.host if request.client else "").strip()
     if not _is_trusted_proxy(peer):
         return peer[:64]
-    cf_ip = request.headers.get("cf-connecting-ip", "").strip()
-    if cf_ip:
-        return cf_ip[:64]
+    cf_addr = _parse_ip(request.headers.get("cf-connecting-ip", ""))
+    if cf_addr is not None and not _is_trusted_proxy(str(cf_addr)):
+        return str(cf_addr)[:64]
     xff = request.headers.get("x-forwarded-for", "").strip()
     if xff:
-        hops = [part.strip() for part in xff.split(",") if part.strip()]
-        for hop in reversed(hops):
+        valid_hops: list[str] = []
+        for part in xff.split(","):
+            hop_addr = _parse_ip(part)
+            if hop_addr is not None:
+                valid_hops.append(str(hop_addr))
+        for hop in valid_hops:
             if not _is_trusted_proxy(hop):
                 return hop[:64]
-        if hops:
-            return hops[0][:64]
-    real_ip = request.headers.get("x-real-ip", "").strip()
-    if real_ip:
-        return real_ip[:64]
+        if valid_hops:
+            return valid_hops[0][:64]
+    real_addr = _parse_ip(request.headers.get("x-real-ip", ""))
+    if real_addr is not None:
+        return str(real_addr)[:64]
     return peer[:64]
 
 

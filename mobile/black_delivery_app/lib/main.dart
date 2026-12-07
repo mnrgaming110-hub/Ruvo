@@ -294,7 +294,7 @@ class _RuvoSession {
     String? saved;
     try {
       saved = await _storage.read(key: _key);
-    } on PlatformException {
+    } catch (_) {
       await clearCorruptedStorage();
       return null;
     }
@@ -1190,8 +1190,19 @@ class FeatureItem extends StatelessWidget {
 
 class RegistrationScreen extends StatefulWidget {
   final UserRole role;
+  final Future<({int resendAfter, String channel})> Function(
+    String name,
+    String email,
+    String phone,
+    UserRole role, {
+    String mode,
+  })? requestEmailCode;
 
-  const RegistrationScreen({super.key, required this.role});
+  const RegistrationScreen({
+    super.key,
+    required this.role,
+    this.requestEmailCode,
+  });
 
   @override
   State<RegistrationScreen> createState() => _RegistrationScreenState();
@@ -1208,13 +1219,60 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   bool sendingCode = false;
   bool _isLoginMode = false; // false = Sign Up (new), true = Sign In (existing)
   String? _formError;
+  Timer? _cooldownTimer;
+  int _cooldownSeconds = 0;
+  bool _rateLimitLocked = false;
+  String _cooldownTarget = '';
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     nameController.dispose();
     emailController.dispose();
     phoneController.dispose();
     super.dispose();
+  }
+
+  void _startCooldown(int seconds, {bool locked = false, String target = ''}) {
+    _cooldownTimer?.cancel();
+    if (seconds <= 0) {
+      setState(() {
+        _cooldownSeconds = 0;
+        _rateLimitLocked = false;
+      });
+      return;
+    }
+    setState(() {
+      _cooldownSeconds = seconds;
+      _rateLimitLocked = locked;
+      _cooldownTarget = target;
+    });
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_cooldownSeconds <= 1) {
+        timer.cancel();
+        setState(() {
+          _cooldownSeconds = 0;
+          _rateLimitLocked = false;
+        });
+      } else {
+        setState(() => _cooldownSeconds -= 1);
+      }
+    });
+  }
+
+  void _handleRecipientEdited() {
+    if (_cooldownSeconds > 0 && !_rateLimitLocked) {
+      final current =
+          '${phoneController.text.trim()}|${emailController.text.trim().toLowerCase()}';
+      if (current != _cooldownTarget) {
+        _cooldownTimer?.cancel();
+        setState(() => _cooldownSeconds = 0);
+      }
+    }
   }
 
   String? _normalizeSriLankaPhone(String raw) {
@@ -1226,7 +1284,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   Future<void> continueRegistration() async {
-    if (sendingCode || !formKey.currentState!.validate()) return;
+    if (sendingCode || _cooldownSeconds > 0 || !formKey.currentState!.validate()) {
+      return;
+    }
     final name = _isLoginMode ? '' : nameController.text.trim();
     final email = emailController.text.trim().toLowerCase();
     final phone = _normalizeSriLankaPhone(phoneController.text.trim());
@@ -1236,7 +1296,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       _formError = null;
     });
     try {
-      final challenge = await requestEmailRegistrationCode(
+      final requester = widget.requestEmailCode ?? requestEmailRegistrationCode;
+      final challenge = await requester(
         name,
         email,
         phone,
@@ -1244,6 +1305,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         mode: _isLoginMode ? 'login' : 'signup',
       );
       if (!mounted) return;
+      _startCooldown(
+        challenge.resendAfter,
+        locked: false,
+        target: '${phoneController.text.trim()}|$email',
+      );
       await Navigator.push(
         context,
         MaterialPageRoute<void>(
@@ -1255,14 +1321,16 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             resendAfter: challenge.resendAfter,
             channel: challenge.channel,
             mode: _isLoginMode ? 'login' : 'signup',
+            requestEmailCode: widget.requestEmailCode,
           ),
         ),
       );
     } on RegistrationApiException catch (error) {
       if (!mounted) return;
+      if (error.statusCode == 429 || error.retryAfterSeconds != null) {
+        _startCooldown(error.retryAfterSeconds ?? 30, locked: true);
+      }
       setState(() => _formError = error.message);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
     } finally {
       if (mounted) setState(() => sendingCode = false);
     }
@@ -1329,6 +1397,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
     return Scaffold(
       backgroundColor: obsidian,
+      resizeToAvoidBottomInset: true,
       appBar: dedicated
           ? null
           : AppBar(
@@ -1343,408 +1412,437 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                 ),
               ),
             ),
-      body: LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: IntrinsicHeight(
-              child: Form(
-                key: formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Full-bleed edge-to-edge food / rider photography hero
-                    SizedBox(
-                      height: 270,
-                      child: Stack(
-                        fit: StackFit.expand,
+      body: SafeArea(
+        top: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final heroHeight = constraints.maxHeight < 700 ? 184.0 : 232.0;
+            final bottomExtra = kIsWeb ? 28.0 : 20.0;
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Image.asset(
-                            isDriver
-                                ? 'assets/ruvo_rider_hero.jpg'
-                                : 'assets/ruvo_order_hero.jpg',
-                            fit: BoxFit.cover,
-                            excludeFromSemantics: true,
-                          ),
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                stops: const [0.0, 0.45, 1.0],
-                                colors: [
-                                  obsidian.withValues(alpha: 0.48),
-                                  obsidian.withValues(alpha: 0.10),
-                                  obsidian,
-                                ],
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            top: MediaQuery.of(context).padding.top + 14,
-                            left: 20,
-                            right: 20,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          // Full-bleed edge-to-edge food / rider photography hero
+                          SizedBox(
+                            height: heroHeight,
+                            child: Stack(
+                              fit: StackFit.expand,
                               children: [
-                                const Text.rich(
-                                  TextSpan(
+                                Image.asset(
+                                  isDriver
+                                      ? 'assets/ruvo_rider_hero.jpg'
+                                      : 'assets/ruvo_order_hero.jpg',
+                                  fit: BoxFit.cover,
+                                  excludeFromSemantics: true,
+                                ),
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      stops: const [0.0, 0.45, 1.0],
+                                      colors: [
+                                        obsidian.withValues(alpha: 0.48),
+                                        obsidian.withValues(alpha: 0.10),
+                                        obsidian,
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: MediaQuery.of(context).padding.top + 14,
+                                  left: 20,
+                                  right: 20,
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
-                                      TextSpan(
-                                        text: 'RUVO',
-                                        style: TextStyle(
-                                          fontFamily: ruvoFontFamily,
-                                          color: Colors.white,
-                                          fontSize: 24,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: -0.6,
+                                      const Text.rich(
+                                        TextSpan(
+                                          children: [
+                                            TextSpan(
+                                              text: 'RUVO',
+                                              style: TextStyle(
+                                                fontFamily: ruvoFontFamily,
+                                                color: Colors.white,
+                                                fontSize: 24,
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: -0.6,
+                                              ),
+                                            ),
+                                            TextSpan(
+                                              text: '.',
+                                              style: TextStyle(
+                                                fontFamily: ruvoFontFamily,
+                                                color: RuvoColors.orange,
+                                                fontSize: 24,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      TextSpan(
-                                        text: '.',
-                                        style: TextStyle(
-                                          fontFamily: ruvoFontFamily,
-                                          color: RuvoColors.orange,
-                                          fontSize: 24,
-                                          fontWeight: FontWeight.w900,
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 6,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color:
+                                              obsidian.withValues(alpha: 0.68),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.16,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              isDriver
+                                                  ? Icons.two_wheeler_rounded
+                                                  : Icons.restaurant_rounded,
+                                              size: 14,
+                                              color: RuvoColors.orange,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              isDriver ? 'Rider' : 'Order',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: obsidian.withValues(alpha: 0.68),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.16,
-                                      ),
+                                Positioned(
+                                  left: 20,
+                                  right: 20,
+                                  bottom: 12,
+                                  child: Text(
+                                    headline,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: -0.6,
+                                      height: 1.12,
                                     ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        isDriver
-                                            ? Icons.two_wheeler_rounded
-                                            : Icons.restaurant_rounded,
-                                        size: 14,
-                                        color: RuvoColors.orange,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        isDriver ? 'Rider' : 'Order',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ],
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          Positioned(
-                            left: 20,
-                            right: 20,
-                            bottom: 12,
-                            child: Text(
-                              headline,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 26,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: -0.6,
-                                height: 1.12,
-                              ),
+                          // Obsidian dark form inputs
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // Dark glass Sign In / Sign Up segmented pill
+                                Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.05),
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(color: glassBorder),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: GestureDetector(
+                                          onTap: sendingCode
+                                              ? null
+                                              : () => setState(() {
+                                                  _isLoginMode = true;
+                                                  _formError = null;
+                                                }),
+                                          child: AnimatedContainer(
+                                            duration: const Duration(
+                                              milliseconds: 180,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 11,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: _isLoginMode
+                                                  ? RuvoColors.orange
+                                                  : Colors.transparent,
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                            ),
+                                            alignment: Alignment.center,
+                                            child: Text(
+                                              'Sign In',
+                                              style: TextStyle(
+                                                color: _isLoginMode
+                                                    ? Colors.white
+                                                    : Colors.white.withValues(
+                                                        alpha: 0.6,
+                                                      ),
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: GestureDetector(
+                                          onTap: sendingCode
+                                              ? null
+                                              : () => setState(() {
+                                                  _isLoginMode = false;
+                                                  _formError = null;
+                                                }),
+                                          child: AnimatedContainer(
+                                            duration: const Duration(
+                                              milliseconds: 180,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 11,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: !_isLoginMode
+                                                  ? RuvoColors.orange
+                                                  : Colors.transparent,
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                            ),
+                                            alignment: Alignment.center,
+                                            child: Text(
+                                              'Sign Up',
+                                              style: TextStyle(
+                                                color: !_isLoginMode
+                                                    ? Colors.white
+                                                    : Colors.white.withValues(
+                                                        alpha: 0.6,
+                                                      ),
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_formError != null) ...[
+                                  const SizedBox(height: 12),
+                                  Container(
+                                    padding: const EdgeInsets.all(11),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF3F1518),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: Colors.redAccent.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.error_outline,
+                                          color: Color(0xFFFCA5A5),
+                                          size: 18,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            _formError!,
+                                            style: const TextStyle(
+                                              color: Color(0xFFFECACA),
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                                if (!_isLoginMode) ...[
+                                  const SizedBox(height: 14),
+                                  TextFormField(
+                                    controller: nameController,
+                                    textCapitalization:
+                                        TextCapitalization.words,
+                                    autofillHints: const [AutofillHints.name],
+                                    textInputAction: TextInputAction.next,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14,
+                                    ),
+                                    decoration: darkField(hint: 'Full name'),
+                                    validator: (value) {
+                                      if (!_isLoginMode &&
+                                          (value == null ||
+                                              value.trim().length < 3)) {
+                                        return 'Enter your full name';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                ],
+                                const SizedBox(height: 14),
+                                TextFormField(
+                                  controller: phoneController,
+                                  keyboardType: TextInputType.phone,
+                                  autofillHints: const [
+                                    AutofillHints.telephoneNumber,
+                                  ],
+                                  textInputAction: TextInputAction.next,
+                                  maxLength: 15,
+                                  onChanged: (_) => _handleRecipientEdited(),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                  ),
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.allow(
+                                      RegExp(r'[0-9+\s\-]'),
+                                    ),
+                                  ],
+                                  decoration: darkField(
+                                    hint: '77 123 4567',
+                                    prefix: const Padding(
+                                      padding: EdgeInsets.only(
+                                        left: 16,
+                                        right: 10,
+                                      ),
+                                      child: Center(
+                                        widthFactor: 1,
+                                        child: Text(
+                                          '+94',
+                                          style: TextStyle(
+                                            color: Color(0xFFFF8A3D),
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  validator: (value) {
+                                    if (_normalizeSriLankaPhone(
+                                          value?.trim() ?? '',
+                                        ) ==
+                                        null) {
+                                      return 'Enter a valid Sri Lankan mobile number';
+                                    }
+                                    return null;
+                                  },
+                                ),
+                                const SizedBox(height: 14),
+                                TextFormField(
+                                  controller: emailController,
+                                  keyboardType: TextInputType.emailAddress,
+                                  autofillHints: const [AutofillHints.email],
+                                  textInputAction: TextInputAction.done,
+                                  onChanged: (_) => _handleRecipientEdited(),
+                                  onFieldSubmitted: (_) =>
+                                      continueRegistration(),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14,
+                                  ),
+                                  decoration: darkField(
+                                    hint: 'Any Gmail for 6-digit OTP',
+                                    highlight: true,
+                                  ),
+                                  validator: (value) {
+                                    final email = value?.trim() ?? '';
+                                    if (!email.contains('@') ||
+                                        !email.contains('.') ||
+                                        email.contains(' ')) {
+                                      return 'Enter a valid email address';
+                                    }
+                                    return null;
+                                  },
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    // Obsidian dark form sheet
-                    Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          20,
-                          10,
-                          20,
-                          MediaQuery.of(context).padding.bottom + 24,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // Dark glass Sign In / Sign Up segmented pill
-                            Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.05),
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: glassBorder),
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: GestureDetector(
-                                      onTap: sendingCode
-                                          ? null
-                                          : () => setState(() {
-                                              _isLoginMode = true;
-                                              _formError = null;
-                                            }),
-                                      child: AnimatedContainer(
-                                        duration: const Duration(
-                                          milliseconds: 180,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 11,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: _isLoginMode
-                                              ? RuvoColors.orange
-                                              : Colors.transparent,
-                                          borderRadius: BorderRadius.circular(
-                                            14,
-                                          ),
-                                        ),
-                                        alignment: Alignment.center,
-                                        child: Text(
-                                          'Sign In',
-                                          style: TextStyle(
-                                            color: _isLoginMode
-                                                ? Colors.white
-                                                : Colors.white.withValues(
-                                                    alpha: 0.6,
-                                                  ),
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 13,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: GestureDetector(
-                                      onTap: sendingCode
-                                          ? null
-                                          : () => setState(() {
-                                              _isLoginMode = false;
-                                              _formError = null;
-                                            }),
-                                      child: AnimatedContainer(
-                                        duration: const Duration(
-                                          milliseconds: 180,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 11,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: !_isLoginMode
-                                              ? RuvoColors.orange
-                                              : Colors.transparent,
-                                          borderRadius: BorderRadius.circular(
-                                            14,
-                                          ),
-                                        ),
-                                        alignment: Alignment.center,
-                                        child: Text(
-                                          'Sign Up',
-                                          style: TextStyle(
-                                            color: !_isLoginMode
-                                                ? Colors.white
-                                                : Colors.white.withValues(
-                                                    alpha: 0.6,
-                                                  ),
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 13,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (_formError != null) ...[
-                              const SizedBox(height: 12),
-                              Container(
-                                padding: const EdgeInsets.all(11),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF3F1518),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: Colors.redAccent.withValues(
-                                      alpha: 0.45,
-                                    ),
-                                  ),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(20, 20, 20, bottomExtra),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(18),
+                            boxShadow: [
+                              BoxShadow(
+                                color: RuvoColors.orange.withValues(
+                                  alpha: 0.36,
                                 ),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.error_outline,
-                                      color: Color(0xFFFCA5A5),
-                                      size: 18,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        _formError!,
-                                        style: const TextStyle(
-                                          color: Color(0xFFFECACA),
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                blurRadius: 22,
+                                offset: const Offset(0, 8),
                               ),
                             ],
-                            if (!_isLoginMode) ...[
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: nameController,
-                                textCapitalization: TextCapitalization.words,
+                          ),
+                          child: SizedBox(
+                            width: double.infinity,
+                            height: 54,
+                            child: FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: RuvoColors.orange,
+                                foregroundColor: Colors.white,
+                                disabledBackgroundColor:
+                                    RuvoColors.orange.withValues(alpha: 0.42),
+                                disabledForegroundColor:
+                                    Colors.white.withValues(alpha: 0.78),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                              ),
+                              onPressed: (sendingCode || _cooldownSeconds > 0)
+                                  ? null
+                                  : continueRegistration,
+                              child: Text(
+                                sendingCode
+                                    ? 'Sending OTP…'
+                                    : _cooldownSeconds > 0
+                                    ? 'Resend OTP in ${_cooldownSeconds}s'
+                                    : (_isLoginMode
+                                          ? 'Send OTP & Sign In →'
+                                          : 'Send OTP & Create Account →'),
                                 style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 14,
-                                ),
-                                decoration: darkField(hint: 'Full name'),
-                                validator: (value) {
-                                  if (!_isLoginMode &&
-                                      (value == null ||
-                                          value.trim().length < 3)) {
-                                    return 'Enter your full name';
-                                  }
-                                  return null;
-                                },
-                              ),
-                            ],
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              controller: phoneController,
-                              keyboardType: TextInputType.phone,
-                              maxLength: 15,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
-                              inputFormatters: [
-                                FilteringTextInputFormatter.allow(
-                                  RegExp(r'[0-9+\s\-]'),
-                                ),
-                              ],
-                              decoration: darkField(
-                                hint: '77 123 4567',
-                                prefix: const Padding(
-                                  padding: EdgeInsets.only(left: 16, right: 10),
-                                  child: Center(
-                                    widthFactor: 1,
-                                    child: Text(
-                                      '+94',
-                                      style: TextStyle(
-                                        color: Color(0xFFFF8A3D),
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              validator: (value) {
-                                if (_normalizeSriLankaPhone(
-                                      value?.trim() ?? '',
-                                    ) ==
-                                    null) {
-                                  return 'Enter a valid Sri Lankan mobile number';
-                                }
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              controller: emailController,
-                              keyboardType: TextInputType.emailAddress,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 14,
-                              ),
-                              decoration: darkField(
-                                hint: 'Any Gmail for 6-digit OTP',
-                                highlight: true,
-                              ),
-                              validator: (value) {
-                                final email = value?.trim() ?? '';
-                                if (!email.contains('@') ||
-                                    !email.contains('.') ||
-                                    email.contains(' ')) {
-                                  return 'Enter a valid email address';
-                                }
-                                return null;
-                              },
-                            ),
-                            const Spacer(),
-                            const SizedBox(height: 24),
-                            Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(18),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: RuvoColors.orange.withValues(
-                                      alpha: 0.36,
-                                    ),
-                                    blurRadius: 22,
-                                    offset: const Offset(0, 8),
-                                  ),
-                                ],
-                              ),
-                              child: SizedBox(
-                                width: double.infinity,
-                                height: 54,
-                                child: FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: RuvoColors.orange,
-                                    foregroundColor: Colors.white,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(18),
-                                    ),
-                                  ),
-                                  onPressed: sendingCode
-                                      ? null
-                                      : continueRegistration,
-                                  child: Text(
-                                    sendingCode
-                                        ? 'Sending OTP…'
-                                        : (_isLoginMode
-                                              ? 'Send OTP & Sign In →'
-                                              : 'Send OTP & Create Account →'),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 15,
-                                    ),
-                                  ),
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15,
                                 ),
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
@@ -1764,8 +1862,13 @@ enum DriverStatus { available, unavailable, breakTime, busy }
 class RegistrationApiException implements Exception {
   final String message;
   final int? statusCode;
+  final int? retryAfterSeconds;
 
-  const RegistrationApiException(this.message, {this.statusCode});
+  const RegistrationApiException(
+    this.message, {
+    this.statusCode,
+    this.retryAfterSeconds,
+  });
 
   @override
   String toString() => message;
@@ -1879,6 +1982,16 @@ Future<Map<String, dynamic>> ruvoRequest(
             message = first['msg'] as String;
           }
         }
+        final rawRetry = data['retry_after_seconds'];
+        final headerRetry = int.tryParse(response.headers['retry-after'] ?? '');
+        final retryAfter = rawRetry is num && rawRetry > 0
+            ? rawRetry.ceil()
+            : (headerRetry != null && headerRetry > 0 ? headerRetry : null);
+        if (response.statusCode == 429 &&
+            retryAfter != null &&
+            !RegExp(r'\d+\s*s').hasMatch(message)) {
+          message = 'Too many requests. Please wait ${retryAfter}s and try again.';
+        }
         final transient =
             response.statusCode == 502 ||
             response.statusCode == 503 ||
@@ -1890,6 +2003,7 @@ Future<Map<String, dynamic>> ruvoRequest(
         final err = RegistrationApiException(
           message,
           statusCode: response.statusCode,
+          retryAfterSeconds: retryAfter,
         );
         if (response.statusCode >= 500) {
           RuvoFirebase.recordNonFatal(
@@ -1959,7 +2073,7 @@ Future<({int resendAfter, String channel})> requestEmailRegistrationCode(
   final delay = response['resend_after_seconds'];
   final channel = response['channel'];
   return (
-    resendAfter: delay is int && delay > 0 ? delay : 60,
+    resendAfter: delay is int && delay > 0 ? delay : 30,
     channel: channel is String && channel.isNotEmpty ? channel : 'email',
   );
 }
@@ -1977,7 +2091,7 @@ Future<({int resendAfter, String channel})> requestRegistrationCode(
   final delay = response['resend_after_seconds'];
   final channel = response['channel'];
   return (
-    resendAfter: delay is int && delay > 0 ? delay : 60,
+    resendAfter: delay is int && delay > 0 ? delay : 30,
     channel: channel is String && channel.isNotEmpty ? channel : 'whatsapp',
   );
 }
@@ -2204,6 +2318,13 @@ class RegistrationCodeScreen extends StatefulWidget {
   final int resendAfter;
   final String channel;
   final String mode;
+  final Future<({int resendAfter, String channel})> Function(
+    String name,
+    String email,
+    String phone,
+    UserRole role, {
+    String mode,
+  })? requestEmailCode;
 
   const RegistrationCodeScreen({
     super.key,
@@ -2214,6 +2335,7 @@ class RegistrationCodeScreen extends StatefulWidget {
     required this.resendAfter,
     this.channel = 'whatsapp',
     this.mode = 'auto',
+    this.requestEmailCode,
   });
 
   @override
@@ -2223,7 +2345,8 @@ class RegistrationCodeScreen extends StatefulWidget {
 class _RegistrationCodeScreenState extends State<RegistrationCodeScreen> {
   final codeController = TextEditingController();
   Timer? resendTimer;
-  bool canResend = false;
+  int _remainingSeconds = 0;
+  bool get canResend => _remainingSeconds <= 0;
   bool busy = false;
   String? error;
 
@@ -2235,9 +2358,22 @@ class _RegistrationCodeScreenState extends State<RegistrationCodeScreen> {
 
   void startResendTimer(int seconds) {
     resendTimer?.cancel();
-    canResend = false;
-    resendTimer = Timer(Duration(seconds: seconds), () {
-      if (mounted) setState(() => canResend = true);
+    if (seconds <= 0) {
+      setState(() => _remainingSeconds = 0);
+      return;
+    }
+    _remainingSeconds = seconds;
+    resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_remainingSeconds <= 1) {
+        timer.cancel();
+        setState(() => _remainingSeconds = 0);
+      } else {
+        setState(() => _remainingSeconds -= 1);
+      }
     });
   }
 
@@ -2286,7 +2422,7 @@ class _RegistrationCodeScreenState extends State<RegistrationCodeScreen> {
       );
       try {
         await session.save();
-      } on Exception {
+      } catch (_) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -2306,8 +2442,10 @@ class _RegistrationCodeScreenState extends State<RegistrationCodeScreen> {
 
   Future<void> resend() => submit(() async {
     final email = widget.email;
+    final emailRequester =
+        widget.requestEmailCode ?? requestEmailRegistrationCode;
     final challenge = email != null && widget.channel == 'email'
-        ? await requestEmailRegistrationCode(
+        ? await emailRequester(
             widget.name,
             email,
             widget.phone,
@@ -2343,7 +2481,12 @@ class _RegistrationCodeScreenState extends State<RegistrationCodeScreen> {
     try {
       await action();
     } on RegistrationApiException catch (failure) {
-      if (mounted) setState(() => error = failure.message);
+      if (mounted) {
+        if (failure.statusCode == 429 || failure.retryAfterSeconds != null) {
+          startResendTimer(failure.retryAfterSeconds ?? 30);
+        }
+        setState(() => error = failure.message);
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -2386,7 +2529,9 @@ class _RegistrationCodeScreenState extends State<RegistrationCodeScreen> {
           TextButton(
             onPressed: canResend && !busy ? resend : null,
             child: Text(
-              canResend ? 'Resend code' : 'Resend code after the cooldown',
+              canResend
+                  ? 'Resend OTP'
+                  : 'Resend OTP in ${_remainingSeconds}s',
             ),
           ),
           TextButton.icon(
@@ -4361,6 +4506,7 @@ class _DriverDashboardState extends State<DriverDashboard>
       pickPhoto: pickDishPhoto,
       capturePhoto: captureDishPhoto,
       resolvePhotoPath: ruvoPhotoUrl,
+      driverName: widget.driverName,
       embedded: true,
       scanPriceList: (photo) async {
         final response = await widget.request(

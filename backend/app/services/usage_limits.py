@@ -1,12 +1,24 @@
 from datetime import datetime, timedelta, timezone
+import math
 
 from fastapi import HTTPException
-from sqlalchemy import DateTime, Integer, String, case, or_
+from sqlalchemy import DateTime, Integer, String, case, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.database import Base
+
+
+class UsageLimitError(HTTPException):
+    def __init__(self, retry_after_seconds: int, detail: str | None = None):
+        retry_after = max(1, int(retry_after_seconds))
+        self.retry_after_seconds = retry_after
+        super().__init__(
+            status_code=429,
+            detail=detail or f"Too many requests. Please wait {retry_after}s and try again.",
+            headers={"Retry-After": str(retry_after)},
+        )
 
 
 class UsageWindow(Base):
@@ -16,6 +28,22 @@ class UsageWindow(Base):
     subject: Mapped[str] = mapped_column(String(64), primary_key=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     count: Mapped[int] = mapped_column(Integer)
+
+
+def _remaining_seconds(db: Session, scope: str, subject: str, default_seconds: int) -> int:
+    now = datetime.now(timezone.utc)
+    exp = db.scalar(
+        select(UsageWindow.expires_at).where(
+            UsageWindow.scope == scope,
+            UsageWindow.subject == subject,
+        )
+    )
+    if exp is None:
+        return max(1, default_seconds)
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    remaining = math.ceil((exp - now).total_seconds())
+    return max(1, remaining) if remaining > 0 else 1
 
 
 def reserve_usage(
@@ -41,4 +69,25 @@ def reserve_usage(
         .returning(UsageWindow.count)
     )
     if db.scalar(statement) is None:
-        raise HTTPException(429, "Too many requests. Try again later.")
+        retry_after = _remaining_seconds(db, scope, subject, seconds)
+        raise UsageLimitError(retry_after_seconds=retry_after)
+
+
+def release_usage(db: Session, scope: str, subject: str) -> None:
+    """Release one reserved slot when an upstream delivery provider fails."""
+    db.execute(
+        update(UsageWindow)
+        .where(
+            UsageWindow.scope == scope,
+            UsageWindow.subject == subject,
+            UsageWindow.count > 1,
+        )
+        .values(count=UsageWindow.count - 1)
+    )
+    db.execute(
+        delete(UsageWindow).where(
+            UsageWindow.scope == scope,
+            UsageWindow.subject == subject,
+            UsageWindow.count <= 1,
+        )
+    )

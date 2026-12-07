@@ -42,9 +42,11 @@ class DriverCatalogScreen extends StatefulWidget {
     required this.resolvePhotoPath,
     this.capturePhoto,
     this.scanPriceList,
+    this.driverName,
     this.embedded = false,
   });
 
+  final String? driverName;
   final String token;
   final DriverFoodRequest request;
   final DriverPhotoPicker pickPhoto;
@@ -842,6 +844,7 @@ class _DriverCatalogScreenState extends State<DriverCatalogScreen> {
                   final msg = buildRuvoWhatsAppMenuShareText(
                     catalog.items,
                     driverId: extractJwtUserId(widget.token),
+                    driverName: widget.driverName,
                     cutoffLabel: _cutoffLabel,
                     cutoffAt: _cutoffAt,
                   );

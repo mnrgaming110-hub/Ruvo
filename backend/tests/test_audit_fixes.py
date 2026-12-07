@@ -597,5 +597,219 @@ class AuditFixesTest(unittest.TestCase):
         self.assertIn("could not read", err_ctx.exception.detail.lower())
 
 
+class SelfHostedDishAssetTests(unittest.TestCase):
+    """Guards the 'blank fork/knife placeholder' bug (RUVO_BUG_LEDGER.md)."""
+
+    BACKEND = __import__("pathlib").Path(__file__).resolve().parent.parent
+
+    def test_every_referenced_static_dish_exists_on_disk(self):
+        import re
+
+        referenced = set()
+        for py in (self.BACKEND / "app").rglob("*.py"):
+            referenced |= set(
+                re.findall(r"/static/dishes/([a-z0-9][a-z0-9._-]*\.(?:jpg|jpeg|png|webp))", py.read_text(encoding="utf-8"))
+            )
+        self.assertTrue(referenced, "no self-hosted dish references found")
+        missing = sorted(n for n in referenced if not (self.BACKEND / "static" / "dishes" / n).is_file())
+        self.assertEqual(missing, [], f"referenced dish images missing on disk: {missing}")
+
+    def test_docker_context_and_image_ship_static_dishes(self):
+        ignore = (self.BACKEND / ".dockerignore").read_text(encoding="utf-8")
+        self.assertIn("!static/", ignore)
+        self.assertIn("!static/**", ignore)
+        self.assertIn("COPY static ./static", (self.BACKEND / "Dockerfile").read_text(encoding="utf-8"))
+
+    def test_static_dishes_served_with_image_type(self):
+        client = TestClient(app)
+        for name in ("chicken-curry.jpg", "samosa.jpg", "rotti.png"):
+            response = client.get(f"/static/dishes/{name}")
+            self.assertEqual(response.status_code, 200, name)
+            self.assertTrue(response.headers["content-type"].startswith("image/"), name)
+
+    def test_chicken_curry_and_parts_match_self_hosted_photo(self):
+        from app.services.menu_importer import match_dish_photo
+
+        for dish in ("Chicken Curry", "Chicken Parts"):
+            photo = match_dish_photo(dish, "Curries")
+            self.assertTrue(photo.startswith("/static/dishes/"), f"{dish}: {photo}")
+
+    def test_og_image_for_share_preview_is_small_and_served(self):
+        client = TestClient(app)
+        response = client.get("/app/icons/ruvo-order-512.png")
+        if response.status_code == 200:  # bundle present in repo checkout
+            self.assertLess(len(response.content), 200_000)
+
+
+class OtpRateLimitAndProxyTests(unittest.TestCase):
+    """Guards OTP 429 false lockouts, CGNAT/Cloudflare X-Forwarded-For IP extraction, and Retry-After."""
+
+    def setUp(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        from app.database import Base
+
+        self.engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+        )
+        # Keep a single shared in-memory connection alive across TestClient requests
+        from sqlalchemy.pool import StaticPool
+
+        self.engine.dispose()
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(bind=self.engine)
+        self.Session = sessionmaker(bind=self.engine, autoflush=False, autocommit=False)
+        self._patches = [
+            patch("app.database.engine", self.engine),
+            patch("app.main.engine", self.engine),
+            patch("app.database.SessionLocal", self.Session),
+            patch("app.api.auth.SessionLocal", self.Session),
+        ]
+        for p in self._patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self._patches):
+            p.stop()
+        self.engine.dispose()
+
+    def test_consecutive_signup_and_signin_otp_succeed_with_xff_and_burst_returns_retry_after(self):
+        from unittest.mock import AsyncMock
+
+        codes = [f"{100000 + i:06d}" for i in range(12)]
+        # Simulate Deplexo CGNAT container ingress peer (100.64.0.12) forwarding Cloudflare XFF
+        with (
+            TestClient(app, client=("100.64.0.12", 44300)) as client,
+            patch("app.services.auth.generate_otp", side_effect=codes),
+            patch(
+                "app.services.auth.send_otp_email",
+                new_callable=AsyncMock,
+                return_value={"success": True, "channel": "email"},
+            ),
+        ):
+            xff_user_a = {"X-Forwarded-For": "203.0.113.45, 172.68.10.5"}
+            xff_user_b = {"X-Forwarded-For": "203.0.113.99, 172.68.10.5"}
+
+            # 1. Sign Up: 3 consecutive OTP requests for the same account succeed without 429 lockout
+            last_signup = None
+            for phone_variant in ("071 425 3922", "+94714253922", "714253922"):
+                last_signup = client.post(
+                    "/api/auth/request-email-otp",
+                    headers=xff_user_a,
+                    json={
+                        "full_name": "Aslam Test",
+                        "email": "MNRGaming11.0@Gmail.com",
+                        "phone": phone_variant,
+                        "role": "customer",
+                        "mode": "signup",
+                    },
+                )
+                self.assertEqual(last_signup.status_code, 200, last_signup.text)
+                self.assertEqual(last_signup.json()["resend_after_seconds"], 30)
+
+            # Verify latest Sign Up OTP -> issues access_token + refresh_token and persists session
+            verified_signup = client.post(
+                "/api/auth/verify-email-otp",
+                headers=xff_user_a,
+                json={"email": "mnrgaming11.0@gmail.com", "otp": codes[2]},
+            )
+            self.assertEqual(verified_signup.status_code, 200, verified_signup.text)
+            signup_body = verified_signup.json()
+            self.assertTrue(signup_body["access_token"])
+            self.assertTrue(signup_body["refresh_token"])
+            self.assertEqual(signup_body["phone"], "94714253922")
+            self.assertEqual(signup_body["email"], "mnrgaming11.0@gmail.com")
+
+            # 2. Sign In: 2 more consecutive Sign In OTP requests (total 5 in 10m window) succeed
+            for _ in range(2):
+                signin_req = client.post(
+                    "/api/auth/request-email-otp",
+                    headers=xff_user_a,
+                    json={
+                        "full_name": "",
+                        "email": "mnrgaming11.0@gmail.com",
+                        "phone": "+94 714-253-922",
+                        "role": "customer",
+                        "mode": "login",
+                    },
+                )
+                self.assertEqual(signin_req.status_code, 200, signin_req.text)
+
+            # Verify Sign In OTP -> issues fresh session tokens cleanly
+            verified_signin = client.post(
+                "/api/auth/verify-email-otp",
+                headers=xff_user_a,
+                json={"email": "mnrgaming11.0@gmail.com", "otp": codes[4]},
+            )
+            self.assertEqual(verified_signin.status_code, 200, verified_signin.text)
+            self.assertTrue(verified_signin.json()["access_token"])
+
+            # 3. 6th burst request within 10 minutes triggers 429 with Retry-After + retry_after_seconds
+            burst = client.post(
+                "/api/auth/request-email-otp",
+                headers=xff_user_a,
+                json={
+                    "full_name": "",
+                    "email": "mnrgaming11.0@gmail.com",
+                    "phone": "94714253922",
+                    "role": "customer",
+                    "mode": "login",
+                },
+            )
+            self.assertEqual(burst.status_code, 429)
+            burst_json = burst.json()
+            self.assertIn("retry_after_seconds", burst_json)
+            self.assertGreater(burst_json["retry_after_seconds"], 0)
+            self.assertEqual(burst.headers.get("Retry-After"), str(burst_json["retry_after_seconds"]))
+
+            # 4. Proxy isolation: User B behind the same 100.64.0.12 proxy + Cloudflare edge is NOT affected
+            user_b_resp = client.post(
+                "/api/auth/request-email-otp",
+                headers=xff_user_b,
+                json={
+                    "full_name": "Second Rider",
+                    "email": "rider2@example.com",
+                    "phone": "0771112233",
+                    "role": "driver",
+                    "mode": "signup",
+                },
+            )
+            self.assertEqual(user_b_resp.status_code, 200, user_b_resp.text)
+
+    def test_untrusted_direct_peer_cannot_spoof_x_forwarded_for(self):
+        from starlette.requests import Request
+        from app.api.auth import _client_ip
+
+        def make_req(peer: str, headers: list[tuple[bytes, bytes]]) -> Request:
+            return Request(
+                {
+                    "type": "http",
+                    "method": "POST",
+                    "path": "/api/auth/request-email-otp",
+                    "client": (peer, 54321),
+                    "headers": headers,
+                }
+            )
+
+        # Untrusted public peer ignores spoofed XFF / CF-Connecting-IP
+        spoofed = make_req(
+            "198.51.100.7",
+            [(b"x-forwarded-for", b"203.0.113.1"), (b"cf-connecting-ip", b"203.0.113.2")],
+        )
+        self.assertEqual(_client_ip(spoofed), "198.51.100.7")
+
+        # Trusted CGNAT / RFC1918 proxy extracts leftmost client IP (not trailing Cloudflare edge IP)
+        proxied = make_req(
+            "100.64.1.5",
+            [(b"x-forwarded-for", b"203.0.113.45, 172.68.10.5")],
+        )
+        self.assertEqual(_client_ip(proxied), "203.0.113.45")
+
+
 if __name__ == "__main__":
     unittest.main()

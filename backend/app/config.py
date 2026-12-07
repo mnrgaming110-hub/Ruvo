@@ -29,9 +29,10 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 1440
 
     otp_expire_minutes: int = 5
-    otp_resend_seconds: int = 60
+    otp_resend_seconds: int = 30
     otp_max_attempts: int = 5
-    otp_requests_per_ip_hour: PositiveInt = 10
+    otp_requests_per_account_10m: PositiveInt = 5
+    otp_requests_per_ip_hour: PositiveInt = 25
     otp_requests_global_hour: PositiveInt = 100
     translation_requests_per_account_hour: PositiveInt = 20
     translation_requests_global_hour: PositiveInt = 200
