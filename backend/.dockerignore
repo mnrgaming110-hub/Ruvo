@@ -6,4 +6,6 @@
 !app/pilot_web/pilot.css
 !app/pilot_web/pilot.js
 !app/ruvo_web/**
+!static/
+!static/**
 !requirements.txt
