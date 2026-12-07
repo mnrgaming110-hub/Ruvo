@@ -1,3 +1,5 @@
+import ipaddress
+
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
@@ -29,19 +31,45 @@ router = APIRouter(
 )
 
 
+_TRUSTED_PROXY_NETS = (
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+)
+
+
+def _is_trusted_proxy(host: str) -> bool:
+    if not host:
+        return False
+    try:
+        addr = ipaddress.ip_address(host)
+        return any(addr in net for net in _TRUSTED_PROXY_NETS)
+    except ValueError:
+        return False
+
+
 def _client_ip(request: Request) -> str:
+    peer = (request.client.host if request.client else "").strip()
+    if not _is_trusted_proxy(peer):
+        return peer[:64]
     cf_ip = request.headers.get("cf-connecting-ip", "").strip()
     if cf_ip:
         return cf_ip[:64]
     xff = request.headers.get("x-forwarded-for", "").strip()
     if xff:
-        first = xff.split(",")[0].strip()
-        if first:
-            return first[:64]
+        hops = [part.strip() for part in xff.split(",") if part.strip()]
+        for hop in reversed(hops):
+            if not _is_trusted_proxy(hop):
+                return hop[:64]
+        if hops:
+            return hops[0][:64]
     real_ip = request.headers.get("x-real-ip", "").strip()
     if real_ip:
         return real_ip[:64]
-    return request.client.host if request.client else ""
+    return peer[:64]
 
 
 def get_db():

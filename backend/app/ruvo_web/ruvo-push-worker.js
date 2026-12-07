@@ -1,12 +1,36 @@
 self.addEventListener('install', () => self.skipWaiting());
 
 self.addEventListener('push', event => {
-  const message = event.data?.json();
-  if (!message || !['/app/order/', '/app/rider/'].includes(message.path)) return;
-  event.waitUntil(self.registration.showNotification(message.title, {
-    body: message.body,
-    icon: message.path === '/app/rider/' ? '/app/icons/ruvo-rider-192.png' : '/app/icons/ruvo-order-192.png',
-    data: { path: message.path },
+  let message = null;
+  try {
+    message = event.data?.json() ?? null;
+  } catch (_) {
+    try {
+      const text = event.data?.text();
+      if (text) message = { body: text };
+    } catch (_) {}
+  }
+  const scopePath = (() => {
+    try {
+      const p = new URL(self.registration.scope).pathname;
+      return ['/app/order/', '/app/rider/'].includes(p) ? p : '/app/order/';
+    } catch (_) {
+      return '/app/order/';
+    }
+  })();
+  const path = message && ['/app/order/', '/app/rider/'].includes(message.path)
+    ? message.path
+    : scopePath;
+  const title = (message && typeof message.title === 'string' && message.title.trim())
+    ? message.title.trim()
+    : 'RUVO';
+  const body = (message && typeof message.body === 'string' && message.body.trim())
+    ? message.body.trim()
+    : 'New RUVO update';
+  event.waitUntil(self.registration.showNotification(title, {
+    body,
+    icon: path === '/app/rider/' ? '/app/icons/ruvo-rider-192.png' : '/app/icons/ruvo-order-192.png',
+    data: { path },
   }));
 });
 

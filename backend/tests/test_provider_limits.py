@@ -1,25 +1,56 @@
+from contextlib import ExitStack
 from os import getenv
-from unittest import TestCase, skipUnless
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select, update
+from sqlalchemy import create_engine, delete, select, update
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
-from app.core.security import create_access_token
-from app.database import SessionLocal
+from app.core.security import create_access_token, verify_otp_hash
+from app.database import Base, SessionLocal as DefaultSessionLocal
 from app.main import app
 from app.models.delivery import DeliveryRequest
-from app.models.user import User
 from app.models.otp import OTPVerification
-from app.core.security import verify_otp_hash
+from app.models.user import User
 from app.services.sms import SMSDeliveryError
 from app.services.translation import TranslationUnavailable
 from app.services.usage_limits import UsageWindow
 
 
-@skipUnless(getenv("RUVO_PROVIDER_LIMITS_TEST") == "1", "Requires disposable PostgreSQL")
 class ProviderLimitsTest(TestCase):
+    def setUp(self):
+        self._stack = ExitStack()
+        self._use_pg = getenv("RUVO_PROVIDER_LIMITS_TEST") == "1"
+        if self._use_pg:
+            self.session_factory = DefaultSessionLocal
+            return
+
+        self._tmpdir = self._stack.enter_context(TemporaryDirectory())
+        db_path = Path(self._tmpdir) / "provider_limits.db"
+        self._engine = create_engine(
+            f"sqlite:///{db_path.as_posix()}",
+            connect_args={"check_same_thread": False},
+        )
+        Base.metadata.create_all(bind=self._engine)
+        self.session_factory = sessionmaker(
+            bind=self._engine, autoflush=False, autocommit=False
+        )
+        self._stack.enter_context(patch("app.database.engine", self._engine))
+        self._stack.enter_context(patch("app.main.engine", self._engine))
+        self._stack.enter_context(patch("app.database.SessionLocal", self.session_factory))
+        self._stack.enter_context(patch("app.api.auth.SessionLocal", self.session_factory))
+        self._stack.enter_context(patch("app.api.delivery.SessionLocal", self.session_factory))
+
+    def tearDown(self):
+        if not self._use_pg:
+            self._engine.dispose()
+        self._stack.close()
+
     def test_resend_replaces_code_only_after_sms_acceptance(self):
         phone = "94700000009"
         with (
@@ -38,7 +69,7 @@ class ProviderLimitsTest(TestCase):
                 )
 
             def matches(code):
-                with SessionLocal() as db:
+                with self.session_factory() as db:
                     record = db.scalars(
                         select(OTPVerification).where(OTPVerification.phone == phone)
                     ).one()
@@ -52,7 +83,6 @@ class ProviderLimitsTest(TestCase):
             self.assertTrue(matches("345678"))
 
     def test_provider_controls(self):
-        # Run against a freshly initialized disposable PostgreSQL database.
         with (
             TestClient(app, client=("192.0.2.10", 12345)) as client,
             patch("app.services.auth.send_otp_sms", new_callable=AsyncMock) as sms,
@@ -75,7 +105,7 @@ class ProviderLimitsTest(TestCase):
                     **kwargs,
                 )
 
-            with SessionLocal.begin() as db:
+            with self.session_factory.begin() as db:
                 user = User(
                     phone="94700000001", full_name="Test Customer",
                     role="customer", is_phone_verified=True,
@@ -146,13 +176,23 @@ class ProviderLimitsTest(TestCase):
                 translated(auth={"Authorization": f"Bearer {other_token}"}).status_code,
                 404,
             )
-            with SessionLocal.begin() as db:
-                db.get(DeliveryRequest, order_id, with_for_update=True)
-                self.assertEqual(translated().status_code, 409)
+            if self._use_pg:
+                with self.session_factory.begin() as db:
+                    db.get(DeliveryRequest, order_id, with_for_update=True)
+                    self.assertEqual(translated().status_code, 409)
+            else:
+                class _PgLockOrig(Exception):
+                    sqlstate = "55P03"
+
+                with patch(
+                    "sqlalchemy.orm.session.Session.scalar",
+                    side_effect=OperationalError("SELECT FOR UPDATE NOWAIT", {}, _PgLockOrig()),
+                ):
+                    self.assertEqual(translated().status_code, 409)
             self.assertEqual(translate.call_count, 0)
             self.assertEqual(translated().json()["translation"], "First translation")
             self.assertEqual(translated().json()["translation"], "First translation")
-            with SessionLocal.begin() as db:
+            with self.session_factory.begin() as db:
                 db.execute(
                     update(DeliveryRequest).where(DeliveryRequest.id == order_id)
                     .values(instructions="Use the side gate")
@@ -164,7 +204,7 @@ class ProviderLimitsTest(TestCase):
             self.assertEqual(translate.call_count, 3)
 
             # Restore only the account allowance to verify the independent global cap.
-            with SessionLocal.begin() as db:
+            with self.session_factory.begin() as db:
                 db.execute(
                     delete(UsageWindow).where(
                         UsageWindow.scope == "translation_account",

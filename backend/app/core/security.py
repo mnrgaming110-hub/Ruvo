@@ -108,11 +108,16 @@ def decode_access_token(token: str, db: Session) -> tuple[int, str]:
         if not isinstance(session_id, str) or len(session_id) != 32:
             raise jwt.InvalidTokenError()
         session = db.get(AuthSession, session_id)
+        expires_at = (
+            session.expires_at.replace(tzinfo=timezone.utc)
+            if session is not None and session.expires_at.tzinfo is None
+            else (session.expires_at if session is not None else None)
+        )
         if (
             session is None
             or session.user_id != user_id
             or session.revoked_at is not None
-            or datetime.now(timezone.utc) >= session.expires_at
+            or (expires_at is not None and datetime.now(timezone.utc) >= expires_at)
         ):
             raise jwt.InvalidTokenError()
     return user_id, role
