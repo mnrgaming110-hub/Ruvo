@@ -188,7 +188,7 @@ def mount_ruvo_web(app: FastAPI) -> None:
     @app.get("/api/app/version", include_in_schema=False)
     def native_app_version():
         origin = _public_origin()
-        latest_build = _env_int("RUVO_LATEST_APP_BUILD", 2080)
+        latest_build = _env_int("RUVO_LATEST_APP_BUILD", 2081)
         min_build = _env_int("RUVO_MIN_APP_BUILD", 2059)
         return JSONResponse(
             {
