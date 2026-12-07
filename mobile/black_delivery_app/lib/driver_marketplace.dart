@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'marketplace_device.dart';
 import 'ruvo_firebase.dart';
@@ -639,10 +640,13 @@ class _DriverCatalogScreenState extends State<DriverCatalogScreen> {
       }
     } catch (error) {
       if (mounted) {
+        final detail = error is TimeoutException
+            ? 'Menu scan timed out. Try a clearer cropped photo or Paste menu.'
+            : '$error';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             duration: const Duration(seconds: 6),
-            content: Text('Could not scan the price list. $error'),
+            content: Text('Could not scan the price list. $detail'),
             action: SnackBarAction(
               label: 'Paste menu',
               onPressed: () => _openPasteMenu(catalog),
@@ -831,50 +835,48 @@ class _DriverCatalogScreenState extends State<DriverCatalogScreen> {
                   ],
                 ),
               ),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () => _edit(catalog),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('Add food'),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () {
+                  final msg = buildRuvoWhatsAppMenuShareText(
+                    catalog.items,
+                    driverId: extractJwtUserId(widget.token),
+                    cutoffLabel: _cutoffLabel,
+                    cutoffAt: _cutoffAt,
+                  );
+                  unawaited(shareRuvoTextOnWhatsApp(context, msg));
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: RuvoColors.green,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      final msg = buildRuvoWhatsAppMenuShareText(
-                        catalog.items,
-                        driverId: extractJwtUserId(widget.token),
-                        cutoffLabel: _cutoffLabel,
-                        cutoffAt: _cutoffAt,
-                      );
-                      unawaited(shareRuvoTextOnWhatsApp(context, msg));
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: RuvoColors.green,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    icon: const Icon(Icons.share_rounded, size: 17),
-                    label: const Text(
-                      'Share link',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                icon: const Icon(Icons.chat_rounded, size: 18),
+                label: const Text(
+                  'Share Menu on WhatsApp',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => _edit(catalog),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-              ],
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Add food'),
+              ),
             ),
             const SizedBox(height: 10),
             Row(
@@ -2032,12 +2034,12 @@ class _DriverDishEditorState extends State<_DriverDishEditor> {
 
   String _formatDishName(String rawName, {String? portion}) {
     final clean = rawName.trim();
-    final withCat =
-        (_selectedCategory != 'Auto' && !clean.contains('|'))
-            ? '$_selectedCategory | $clean'
-            : clean;
-    if (portion == null || portion.isEmpty) return withCat;
-    return '$withCat — $portion';
+    if (clean.contains(' · ')) return clean;
+    final hasPortion = portion != null && portion.isNotEmpty;
+    if (_selectedCategory == 'Auto' && !hasPortion) return clean;
+    final cat = _selectedCategory == 'Auto' ? 'Other food' : _selectedCategory;
+    final partPortion = hasPortion ? portion : 'Single serving';
+    return '$cat · $clean · $partPortion';
   }
 
   Future<void> _save() async {
@@ -2563,7 +2565,6 @@ class _DriverLiveLocationControlState extends State<DriverLiveLocationControl>
     final path = _path;
     final send = widget.request;
     final token = widget.token;
-    final driverId = extractJwtUserId(token);
     final liveOrderIds = <int>{
       if (widget.orderId != null) widget.orderId!,
       ...widget.activeOrderIds,
@@ -2574,14 +2575,7 @@ class _DriverLiveLocationControlState extends State<DriverLiveLocationControl>
       // A timed-out update might still have reached the server.
     }
     for (final oid in liveOrderIds) {
-      unawaited(
-        RuvoFirebase.publishOrderLive(
-          orderId: oid,
-          status: 'picked_up',
-          driverId: driverId,
-          clearLocation: true,
-        ),
-      );
+      unawaited(RuvoFirebase.clearOrderLocation(orderId: oid));
     }
     await send(path, token: token, body: {'enabled': false});
   }
@@ -3122,31 +3116,65 @@ class _BuyerDriverLocationScreenState extends State<BuyerDriverLocationScreen>
                                 ],
                               ),
                             ),
-                            if (!kIsWeb &&
-                                defaultTargetPlatform == TargetPlatform.android)
-                              TextButton.icon(
-                                label: const Text('Maps'),
-                                icon: const Icon(
-                                  Icons.open_in_new_rounded,
-                                  size: 16,
-                                ),
-                                onPressed: () async {
-                                  try {
+                            TextButton.icon(
+                              label: const Text('Maps'),
+                              icon: const Icon(
+                                Icons.open_in_new_rounded,
+                                size: 16,
+                              ),
+                              onPressed: () async {
+                                final mapsUri = Uri.https(
+                                  'www.google.com',
+                                  '/maps/dir/',
+                                  {
+                                    'api': '1',
+                                    'destination':
+                                        '${point.latitude},${point.longitude}',
+                                    'travelmode': 'driving',
+                                  },
+                                );
+                                try {
+                                  if (!kIsWeb &&
+                                      defaultTargetPlatform ==
+                                          TargetPlatform.android) {
                                     await const MethodChannel('ruvo/directions')
                                         .invokeMethod<void>('showPin', {
                                           'latitude': point.latitude,
                                           'longitude': point.longitude,
                                         });
-                                  } on PlatformException {
-                                    if (context.mounted) {
-                                      _message(
-                                        context,
-                                        'Could not open Google Maps.',
-                                      );
-                                    }
+                                    return;
                                   }
-                                },
-                              ),
+                                  if (!await launchUrl(
+                                    mapsUri,
+                                    mode: LaunchMode.externalApplication,
+                                    webOnlyWindowName: '_blank',
+                                  )) {
+                                    throw PlatformException(
+                                      code: 'maps_unavailable',
+                                    );
+                                  }
+                                } on MissingPluginException {
+                                  final opened = await launchUrl(
+                                    mapsUri,
+                                    mode: LaunchMode.externalApplication,
+                                    webOnlyWindowName: '_blank',
+                                  );
+                                  if (!opened && context.mounted) {
+                                    _message(
+                                      context,
+                                      'Could not open Google Maps.',
+                                    );
+                                  }
+                                } on PlatformException {
+                                  if (context.mounted) {
+                                    _message(
+                                      context,
+                                      'Could not open Google Maps.',
+                                    );
+                                  }
+                                }
+                              },
+                            ),
                           ],
                         ),
                         if (widget.driverPhone case final String phone
@@ -3171,8 +3199,12 @@ class _BuyerDriverLocationScreenState extends State<BuyerDriverLocationScreen>
                                   style: FilledButton.styleFrom(
                                     backgroundColor: RuvoColors.green,
                                   ),
-                                  onPressed: () =>
-                                      openRuvoWhatsApp(context, phone),
+                                  onPressed: () => openRuvoWhatsApp(
+                                    context,
+                                    phone,
+                                    message:
+                                        'Hi, regarding my RUVO Order #${widget.orderId}.',
+                                  ),
                                   icon: const Icon(
                                     Icons.chat_outlined,
                                     size: 18,
@@ -3233,16 +3265,47 @@ class _RiderMultiStopRouteCardState extends State<RiderMultiStopRouteCard> {
     List<LatLng> pins,
   ) async {
     if (pins.isEmpty) return;
+    final capped = pins.length > 10 ? pins.sublist(0, 10) : pins;
+    final coords = [
+      for (final p in capped) '${p.latitude},${p.longitude}',
+    ];
+    final routeUri = Uri.https('www.google.com', '/maps/dir/', {
+      'api': '1',
+      'destination': coords.last,
+      'travelmode': 'driving',
+      'dir_action': 'navigate',
+      if (coords.length > 1)
+        'waypoints': coords.sublist(0, coords.length - 1).join('|'),
+    });
     try {
-      await const MethodChannel('ruvo/directions').invokeMethod<void>(
-        'openRoute',
-        {
-          'stops': [
-            for (final p in pins)
-              {'latitude': p.latitude, 'longitude': p.longitude},
-          ],
-        },
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        await const MethodChannel('ruvo/directions').invokeMethod<void>(
+          'openRoute',
+          {
+            'stops': [
+              for (final p in capped)
+                {'latitude': p.latitude, 'longitude': p.longitude},
+            ],
+          },
+        );
+        return;
+      }
+      if (!await launchUrl(
+        routeUri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: '_blank',
+      )) {
+        throw PlatformException(code: 'maps_unavailable');
+      }
+    } on MissingPluginException {
+      final opened = await launchUrl(
+        routeUri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: '_blank',
       );
+      if (!opened && context.mounted) {
+        _message(context, 'Could not open Google Maps route.');
+      }
     } on PlatformException {
       if (context.mounted) {
         _message(context, 'Could not open Google Maps route.');
@@ -3824,30 +3887,39 @@ class _DriverPasteMenuScreenState extends State<_DriverPasteMenuScreen> {
           (_applyAsOffer && _offerEndsAt != null)
               ? _offerEndsAt!.toUtc().toIso8601String()
               : null;
-      final response = await widget.request(
-        '/api/food/driver/menu/bulk',
-        token: widget.token,
-        body: {
-          'seller_id': _seller,
-          'pickup_address': pickup,
-          'apply_as_offer': _applyAsOffer,
-          if (_applyAsOffer) 'offer_label': _offerLabel,
-          'offer_starts_at': ?startsIso,
-          'offer_expires_at': ?endsIso,
-          'items': [
-            for (final item in _parsed)
-              {
-                'name': item['name'],
-                'price': item['price'],
-                'photo': item['photo'],
-                'available': true,
-              },
-          ],
-        },
-      );
+      const maxBulkBatch = 100;
+      var created = 0;
+      var updated = 0;
+      for (var start = 0; start < _parsed.length; start += maxBulkBatch) {
+        final end = (start + maxBulkBatch < _parsed.length)
+            ? start + maxBulkBatch
+            : _parsed.length;
+        final chunk = _parsed.sublist(start, end);
+        final response = await widget.request(
+          '/api/food/driver/menu/bulk',
+          token: widget.token,
+          body: {
+            'seller_id': _seller,
+            'pickup_address': pickup,
+            'apply_as_offer': _applyAsOffer,
+            if (_applyAsOffer) 'offer_label': _offerLabel,
+            'offer_starts_at': ?startsIso,
+            'offer_expires_at': ?endsIso,
+            'items': [
+              for (final item in chunk)
+                {
+                  'name': item['name'],
+                  'price': item['price'],
+                  'photo': item['photo'],
+                  'available': true,
+                },
+            ],
+          },
+        );
+        created += (response['created'] as num?)?.round() ?? 0;
+        updated += (response['updated'] as num?)?.round() ?? 0;
+      }
       if (!mounted) return;
-      final created = (response['created'] as num?)?.round() ?? 0;
-      final updated = (response['updated'] as num?)?.round() ?? 0;
       final msg = _applyAsOffer
           ? (updated > 0 && created > 0
               ? 'Applied $_offerLabel to $updated dishes & added $created new!'

@@ -435,6 +435,167 @@ class AuditFixesTest(unittest.TestCase):
             db.close()
             engine.dispose()
 
+    def test_driver_accept_claims_unassigned_order_and_blocks_second_rider(self):
+        from fastapi import HTTPException
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+
+        from app.api.food import (
+            DriverStatusInput,
+            OrderInput,
+            OrderLineInput,
+            create_food_order,
+            update_driver_order_status,
+        )
+        from app.database import Base
+        from app.models.food import DriverCatalogGrant, FoodItem, FoodOrder
+        from app.models.user import User
+
+        engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        Session = sessionmaker(bind=engine)
+        db = Session()
+        try:
+            seller = User(id=60, full_name="Shared Kitchen", phone="rk0000000060", role="seller", is_active=True, is_phone_verified=True)
+            d1 = User(id=61, full_name="Rider One", phone="94770000061", role="driver", is_active=True, is_phone_verified=True)
+            d2 = User(id=62, full_name="Rider Two", phone="94770000062", role="driver", is_active=True, is_phone_verified=True)
+            cust = User(id=63, full_name="Customer", phone="94770000063", role="customer", is_active=True, is_phone_verified=True)
+            db.add_all([seller, d1, d2, cust])
+            db.flush()
+            db.add_all([
+                DriverCatalogGrant(driver_id=61, seller_id=60),
+                DriverCatalogGrant(driver_id=62, seller_id=60),
+                FoodItem(id=601, seller_id=60, name="Kottu · Chicken Kottu · Normal", price=850, photo="", available=True, pickup_address="10 Main Rd"),
+            ])
+            db.commit()
+
+            created = create_food_order(
+                data=OrderInput(
+                    items=[OrderLineInput(id=601, quantity=1, price=850)],
+                    address="No 5, Station Road",
+                ),
+                user=cust,
+                db=db,
+            )
+            order_id = created["order"]["id"]
+
+            # Rider 1 accepts the unassigned order -> must claim driver_id=61
+            res = update_driver_order_status(
+                order_id=order_id,
+                data=DriverStatusInput(status="accepted"),
+                user=d1,
+                db=db,
+            )
+            self.assertEqual(res["status"], "accepted")
+            order = db.get(FoodOrder, order_id)
+            self.assertEqual(order.driver_id, 61)
+
+            # Rider 2 must not be able to steal or update the claimed order
+            with self.assertRaises(HTTPException) as ctx:
+                update_driver_order_status(
+                    order_id=order_id,
+                    data=DriverStatusInput(status="ready"),
+                    user=d2,
+                    db=db,
+                )
+            self.assertEqual(ctx.exception.status_code, 404)
+
+            # Rider 1 can complete delivery directly from accepted
+            done = update_driver_order_status(
+                order_id=order_id,
+                data=DriverStatusInput(status="delivered"),
+                user=d1,
+                db=db,
+            )
+            self.assertEqual(done["status"], "delivered")
+        finally:
+            db.close()
+            engine.dispose()
+
+    def test_menu_scan_resizes_oversized_image_and_enforces_45s_timeout_and_errors(self):
+        import base64
+        import io
+        from unittest.mock import MagicMock
+
+        import httpx
+        from fastapi import HTTPException
+        from PIL import Image
+
+        from app.api.menu_scan import _prepare_scan_photo, scan_menu_photo
+
+        # Build an oversized 2400x1800 PNG image
+        buf = io.BytesIO()
+        Image.new("RGB", (2400, 1800), color=(240, 240, 240)).save(buf, format="PNG")
+        oversized_uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+        resized_uri = _prepare_scan_photo(oversized_uri)
+        self.assertTrue(resized_uri.startswith("data:image/jpeg;base64,"))
+        resized_bytes = base64.b64decode(resized_uri.split(",", 1)[1])
+        with Image.open(io.BytesIO(resized_bytes)) as resized_img:
+            self.assertEqual(resized_img.format, "JPEG")
+            self.assertLessEqual(max(resized_img.size), 1280)
+            self.assertEqual(resized_img.size, (1280, 960))
+
+        # Verify scan_menu_photo sends the resized <=1280px JPEG with explicit 45.0s timeout
+        captured = {}
+
+        def fake_post(url, *, headers=None, json=None, timeout=None):
+            captured["url"] = url
+            captured["json"] = json
+            captured["timeout"] = timeout
+            resp = MagicMock()
+            resp.raise_for_status.return_value = None
+            resp.json.return_value = {
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [
+                            {
+                                "type": "output_text",
+                                "text": '{"items":[{"category":"Kottu","dish":"Chicken Kottu","portion":"Full","price":950,"confidence":"high"}]}',
+                            }
+                        ],
+                    }
+                ],
+            }
+            return resp
+
+        with patch("app.api.menu_scan.httpx.post", side_effect=fake_post), patch(
+            "app.api.menu_scan.fill_missing_photos_online"
+        ):
+            result = scan_menu_photo(oversized_uri, "test-key", "gpt-4.1-mini")
+
+        self.assertEqual(len(result.items), 1)
+        sent_url = captured["json"]["input"][0]["content"][0]["image_url"]
+        self.assertTrue(sent_url.startswith("data:image/jpeg;base64,"))
+        sent_bytes = base64.b64decode(sent_url.split(",", 1)[1])
+        with Image.open(io.BytesIO(sent_bytes)) as sent_img:
+            self.assertLessEqual(max(sent_img.size), 1280)
+        timeout_arg = captured["timeout"]
+        self.assertIsInstance(timeout_arg, httpx.Timeout)
+        self.assertEqual(timeout_arg.read, 45.0)
+
+        # TimeoutException -> HTTP 504 with clear actionable detail
+        with patch(
+            "app.api.menu_scan.httpx.post",
+            side_effect=httpx.ReadTimeout("timed out"),
+        ):
+            with self.assertRaises(HTTPException) as timeout_ctx:
+                scan_menu_photo(resized_uri, "test-key", "gpt-4.1-mini")
+        self.assertEqual(timeout_ctx.exception.status_code, 504)
+        self.assertIn("timed out", timeout_ctx.exception.detail.lower())
+
+        # Network/upstream error -> HTTP 502 with clear actionable detail
+        with patch(
+            "app.api.menu_scan.httpx.post",
+            side_effect=httpx.ConnectError("network down"),
+        ):
+            with self.assertRaises(HTTPException) as err_ctx:
+                scan_menu_photo(resized_uri, "test-key", "gpt-4.1-mini")
+        self.assertEqual(err_ctx.exception.status_code, 502)
+        self.assertIn("could not read", err_ctx.exception.detail.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

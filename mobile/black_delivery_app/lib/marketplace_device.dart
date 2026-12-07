@@ -54,6 +54,60 @@ String formatRuvoCutoffClock(DateTime dt) {
   return '$h12:$min $ampm';
 }
 
+String _shareDishLabel(Object? raw) {
+  final text = (raw ?? '').toString().trim();
+  if (text.isEmpty) return '';
+  final parts = text.split(' · ').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+  if (parts.length == 3) {
+    final dish = parts[1];
+    final portion = parts[2];
+    final low = portion.toLowerCase();
+    return (low == 'single serving' || low == 'single' || low == 'standard')
+        ? dish
+        : '$dish ($portion)';
+  }
+  return text;
+}
+
+String _shareBaseDishKey(Object? raw) {
+  final text = (raw ?? '').toString().trim();
+  if (text.isEmpty) return '';
+  final parts = text.split(' · ').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+  var base = parts.length >= 2 ? parts[1] : text;
+  base = base
+      .replaceAll(RegExp(r'\s*\((?:normal|full|half|small|medium|large|regular|single serving|standard)\)\s*$', caseSensitive: false), '')
+      .replaceAll(RegExp(r'\s+(?:normal|full|half|regular)$', caseSensitive: false), '')
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll(RegExp(r'\bkotht?hu\b|\bkottu\b'), 'kotthu')
+      .replaceAll(RegExp(r'\broti\b'), 'rotti')
+      .replaceAll(RegExp(r'\b(?:parota|parata|paratha|paratta|porotta)\b'), 'parotta');
+  return base;
+}
+
+List<Map<String, dynamic>> _pickDistinctDishes(
+  List<Map<String, dynamic>> source,
+  int maxCount,
+) {
+  final bestByBase = <String, Map<String, dynamic>>{};
+  final order = <String>[];
+  for (final item in source) {
+    final key = _shareBaseDishKey(item['name']);
+    if (key.isEmpty) continue;
+    final prev = bestByBase[key];
+    if (prev == null) {
+      bestByBase[key] = item;
+      order.add(key);
+    } else {
+      final pNew = (item['price'] as num?)?.toInt() ?? 1 << 30;
+      final pOld = (prev['price'] as num?)?.toInt() ?? 1 << 30;
+      if (pNew < pOld) bestByBase[key] = item;
+    }
+  }
+  return [for (final k in order.take(maxCount)) bestByBase[k]!];
+}
+
 String buildRuvoWhatsAppMenuShareText(
   List<Map<String, dynamic>> items, {
   int? driverId,
@@ -62,15 +116,24 @@ String buildRuvoWhatsAppMenuShareText(
   String orderUrl = 'https://ruvo-staging.de.deplexo.com/app/order/',
 }) {
   final personalUrl = driverId != null
-      ? Uri.parse(orderUrl).replace(queryParameters: {'rider': '$driverId'}).toString()
+      ? Uri.parse(orderUrl).replace(queryParameters: {'driver_id': '$driverId'}).toString()
       : orderUrl;
   final available = items.where((i) => i['available'] != false).toList();
-  final offers = available.where((i) {
+  final rawOffers = available.where((i) {
     final orig = i['original_price'];
     final price = i['price'];
     final label = (i['offer_label'] as String?)?.trim() ?? '';
     return (orig is num && price is num && orig > price) || label.isNotEmpty;
-  }).take(4).toList();
+  }).toList();
+  final offers = _pickDistinctDishes(rawOffers, 4);
+  final previewItems = offers.isNotEmpty
+      ? offers
+      : _pickDistinctDishes(available, 4);
+  final distinctAvailableCount = {
+    for (final item in available)
+      if (_shareBaseDishKey(item['name']).isNotEmpty)
+        _shareBaseDishKey(item['name']),
+  }.length;
 
   final hasActiveCutoff = cutoffAt != null && cutoffAt.isAfter(DateTime.now());
   final mealTitle = (cutoffLabel?.trim().isNotEmpty == true)
@@ -85,9 +148,9 @@ String buildRuvoWhatsAppMenuShareText(
   } else {
     buf.writeln('*Today\'s Live Menu + Hot Deals 🔥🍛*');
   }
-  if (offers.isNotEmpty) {
-    for (final item in offers) {
-      final rawName = (item['name'] ?? '').toString().trim();
+  if (previewItems.isNotEmpty) {
+    for (final item in previewItems) {
+      final rawName = _shareDishLabel(item['name']);
       final price = item['price'];
       final orig = iPriceOrNull(item['original_price']);
       if (rawName.isEmpty) continue;
@@ -96,6 +159,9 @@ String buildRuvoWhatsAppMenuShareText(
       } else {
         buf.writeln('• $rawName — *Rs. $price*');
       }
+    }
+    if (distinctAvailableCount > previewItems.length) {
+      buf.writeln('…and ${distinctAvailableCount - previewItems.length} more dishes available!');
     }
     buf.writeln();
   }
@@ -164,8 +230,13 @@ Future<void> openRuvoWhatsApp(
     final text = message?.trim().isNotEmpty == true
         ? message!.trim() : 'Hi, contacting you via RUVO Delivery.';
     if (kIsWeb || defaultTargetPlatform == TargetPlatform.iOS) {
-      final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
-      if (!await launchUrl(Uri.https('wa.me', '/$digits', {'text': text}), webOnlyWindowName: '_blank')) {
+      var digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.startsWith('0') && digits.length == 10) {
+        digits = '94${digits.substring(1)}';
+      } else if (digits.length == 9 && digits.startsWith('7')) {
+        digits = '94$digits';
+      }
+      if (!await launchUrl(Uri.https('wa.me', '/$digits', {'text': text}), mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank')) {
         throw PlatformException(code: 'whatsapp_unavailable');
       }
       return;
@@ -197,8 +268,9 @@ Future<String?> captureDishPhoto() => _readDishPhoto(ImageSource.camera);
 Future<String?> _readDishPhoto(ImageSource source) async {
   final file = await ImagePicker().pickImage(
     source: source,
-    maxWidth: 1600,
-    imageQuality: 84,
+    maxWidth: 1280,
+    maxHeight: 1280,
+    imageQuality: 80,
   );
   if (file == null) return null;
   if (await file.length() > 5 * 1024 * 1024) {

@@ -773,7 +773,11 @@ class _SessionHomeState extends State<_SessionHome>
       pickLocation: pickFoodLocation,
       resolvePhotoPath: ruvoPhotoUrl,
       initialDriverId: kIsWeb
-          ? int.tryParse(Uri.base.queryParameters['rider'] ?? '')
+          ? int.tryParse(
+              Uri.base.queryParameters['driver_id'] ??
+                  Uri.base.queryParameters['rider'] ??
+                  '',
+            )
           : null,
       onSignOut: _signOut,
     ),
@@ -810,7 +814,11 @@ class WelcomeScreen extends StatelessWidget {
     if (_dedicatedRole case final role?) {
       if (role == UserRole.customer) {
         final sharedRiderId = kIsWeb
-            ? int.tryParse(Uri.base.queryParameters['rider'] ?? '')
+            ? int.tryParse(
+                Uri.base.queryParameters['driver_id'] ??
+                    Uri.base.queryParameters['rider'] ??
+                    '',
+              )
             : null;
         return FoodBuyerScreen(
           token: '',
@@ -1825,7 +1833,10 @@ Future<Map<String, dynamic>> ruvoRequest(
               headers: headers,
               body: jsonEncode(body),
             );
-      final response = await request.timeout(const Duration(seconds: 35));
+      final requestTimeout = path == '/api/food/driver/menu/scan'
+          ? const Duration(seconds: 60)
+          : const Duration(seconds: 20);
+      final response = await request.timeout(requestTimeout);
       final rawBody = response.body.trim();
       final looksHtml =
           rawBody.isEmpty ||
@@ -2695,7 +2706,8 @@ class DriverDashboard extends StatefulWidget {
   State<DriverDashboard> createState() => _DriverDashboardState();
 }
 
-class _DriverDashboardState extends State<DriverDashboard> {
+class _DriverDashboardState extends State<DriverDashboard>
+    with WidgetsBindingObserver {
   late final AvailabilityController availability;
 
   int _tabIndex = 0;
@@ -2969,15 +2981,17 @@ class _DriverDashboardState extends State<DriverDashboard> {
               dedupKey: 'driver_${freshId}_',
             ),
           );
-          unawaited(
-            RuvoFirebase.showLocalAlert(
-              id: freshId,
-              title: 'New RUVO Order #$freshId',
-              body: freshItems.isNotEmpty
-                  ? '$freshItems · Rs. ${fresh['total']}'
-                  : 'Tap to accept your new food delivery.',
-            ),
-          );
+          if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+            unawaited(
+              RuvoFirebase.showLocalAlert(
+                id: freshId,
+                title: 'New RUVO Order #$freshId',
+                body: freshItems.isNotEmpty
+                    ? '$freshItems · Rs. ${fresh['total']}'
+                    : 'Tap to accept your new food delivery.',
+              ),
+            );
+          }
         } else {
           // Detect customer edits on existing live orders
           for (final o in live) {
@@ -3079,6 +3093,14 @@ class _DriverDashboardState extends State<DriverDashboard> {
       'cancel' => 'cancelled',
       _ => status,
     };
+    // Snapshot state so offline/API failures cleanly roll back optimistic mutations
+    final prevLiveOrders = [
+      for (final o in _liveOrders) Map<String, dynamic>.of(o),
+    ];
+    final prevHistoryOrders = [
+      for (final o in _historyOrders) Map<String, dynamic>.of(o),
+    ];
+    final prevFingerprints = Map<int, String>.of(_seenOrderFingerprints);
     // 0ms optimistic UI update (Firestore broadcast runs after backend confirms)
     setState(() {
       _updatingOrderIds.add(id);
@@ -3119,6 +3141,15 @@ class _DriverDashboardState extends State<DriverDashboard> {
       );
       unawaited(_fetchDashboardOrders(includeHistory: true, force: true));
     } catch (error) {
+      _seenOrderFingerprints
+        ..clear()
+        ..addAll(prevFingerprints);
+      if (mounted) {
+        setState(() {
+          _liveOrders = prevLiveOrders;
+          _historyOrders = prevHistoryOrders;
+        });
+      }
       unawaited(_fetchDashboardOrders(includeHistory: true, force: true));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -3478,6 +3509,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_loadLocallyHidden());
     unawaited(_refreshRiderPosition());
     availability = AvailabilityController()
@@ -3519,7 +3551,15 @@ class _DriverDashboardState extends State<DriverDashboard> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(_fetchDashboardOrders(includeHistory: true, force: true));
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _orderPoll?.cancel();
     unawaited(_pingSub?.cancel());
     unawaited(_fcmSub?.cancel());

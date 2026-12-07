@@ -1,4 +1,6 @@
+import base64
 import gc
+import io
 import json
 import logging
 from threading import BoundedSemaphore, Lock
@@ -26,6 +28,61 @@ scan_deadlines: dict[int, float] = {}
 scan_lock = Lock()
 _SCAN_CONCURRENCY = BoundedSemaphore(2)
 _SCAN_BUDGET_SECONDS = 35.0
+_SCAN_MAX_DIMENSION = 1280
+_SCAN_JPEG_QUALITY = 80
+_OPENAI_VISION_TIMEOUT = httpx.Timeout(45.0, connect=10.0)
+
+
+def _prepare_scan_photo(photo: str) -> str:
+    """Downscale oversized menu scan uploads to max 1280px JPEG before Vision API calls."""
+    prefix, sep, encoded = photo.partition(",")
+    if not sep or not prefix.startswith("data:image/"):
+        return photo
+    try:
+        raw_bytes = base64.b64decode(encoded, validate=True)
+    except Exception:
+        return photo
+    try:
+        from PIL import Image, ImageOps  # noqa: PLC0415
+    except ImportError:
+        return photo
+
+    img = None
+    out_buf = None
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as opened:
+            img = ImageOps.exif_transpose(opened)
+            width, height = img.size
+            needs_resize = width > _SCAN_MAX_DIMENSION or height > _SCAN_MAX_DIMENSION
+            needs_reencode = needs_resize or prefix != "data:image/jpeg;base64" and len(raw_bytes) > 1_000_000
+            if not needs_reencode:
+                return photo
+            if needs_resize:
+                img.thumbnail(
+                    (_SCAN_MAX_DIMENSION, _SCAN_MAX_DIMENSION),
+                    Image.Resampling.LANCZOS,
+                )
+            if img.mode not in ("RGB", "L"):
+                rgb = img.convert("RGB")
+                img.close()
+                img = rgb
+            out_buf = io.BytesIO()
+            img.save(out_buf, format="JPEG", quality=_SCAN_JPEG_QUALITY, optimize=True)
+            resized_b64 = base64.b64encode(out_buf.getvalue()).decode("ascii")
+            return f"data:image/jpeg;base64,{resized_b64}"
+    except Exception as exc:
+        logger.warning("Menu scan image resize skipped (%s)", type(exc).__name__)
+        return photo
+    finally:
+        if img is not None:
+            try:
+                img.close()
+            except Exception:
+                pass
+        if out_buf is not None:
+            out_buf.close()
+        del raw_bytes
+        gc.collect()
 
 _SCAN_PROMPT = (
     "You are an expert restaurant menu digitizer for Sri Lankan and international food delivery menus. "
@@ -327,6 +384,7 @@ def scan_menu_photo(
     model: str,
     db_photo_catalog: list[tuple[str, str]] | None = None,
 ) -> ScanResult:
+    prepared_photo = _prepare_scan_photo(photo)
     payload = {
         "model": model,
         "store": False,
@@ -334,7 +392,7 @@ def scan_menu_photo(
         "instructions": _SCAN_PROMPT,
         "input": [{
             "role": "user",
-            "content": [{"type": "input_image", "image_url": photo, "detail": "high"}],
+            "content": [{"type": "input_image", "image_url": prepared_photo, "detail": "high"}],
         }],
         "text": {
             "format": {
@@ -371,7 +429,7 @@ def scan_menu_photo(
             "https://api.openai.com/v1/responses",
             headers={"Authorization": f"Bearer {key}"},
             json=payload,
-            timeout=35,
+            timeout=_OPENAI_VISION_TIMEOUT,
         )
         response.raise_for_status()
         result = response.json()
@@ -389,10 +447,19 @@ def scan_menu_photo(
         if not isinstance(raw_items, list):
             raise ValueError
         return _normalize_scanned_items(raw_items, db_photo_catalog)
+    except httpx.TimeoutException:
+        raise HTTPException(
+            504,
+            "Menu scan timed out. Try a clearer, cropped photo or tap Paste menu.",
+        ) from None
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        raise HTTPException(502, "Could not read this price list. Try a clearer photo.") from None
+        raise HTTPException(
+            502,
+            "Could not read this price list. Try a clearer photo or tap Paste menu.",
+        ) from None
     finally:
         del payload
+        del prepared_photo
         gc.collect()
 
 
@@ -438,16 +505,17 @@ def scan_price_list(
                 raise HTTPException(429, "Wait 20 seconds before scanning another menu photo.")
             scan_deadlines[driver_id] = now + 20
         try:
+            prepared_photo = _prepare_scan_photo(data.photo)
             if gemini_key:
                 try:
-                    result = _scan_with_gemini(data.photo, gemini_key, gemini_model, photo_catalog)
+                    result = _scan_with_gemini(prepared_photo, gemini_key, gemini_model, photo_catalog)
                 except HTTPException as exc:
-                    if exc.status_code in (502, 503) and openai_key and openai_model:
-                        result = scan_menu_photo(data.photo, openai_key, openai_model, photo_catalog)
+                    if exc.status_code in (502, 503, 504) and openai_key and openai_model:
+                        result = scan_menu_photo(prepared_photo, openai_key, openai_model, photo_catalog)
                     else:
                         raise
             else:
-                result = scan_menu_photo(data.photo, openai_key, openai_model, photo_catalog)
+                result = scan_menu_photo(prepared_photo, openai_key, openai_model, photo_catalog)
         except Exception:
             with scan_lock:
                 scan_deadlines.pop(driver_id, None)
