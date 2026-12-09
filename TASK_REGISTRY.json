@@ -166,37 +166,46 @@
       "id": "P2-ledger-persistence",
       "phase": 2,
       "title": "Persistent atomic execution ledger and agent context integration",
-      "status": "pending",
+      "status": "running",
       "dependencies": [
         "P2-selective-reproduction"
       ],
       "evidence": [],
       "failed_solutions": [],
-      "lock": null
+      "lock": {
+        "owner": "next-provider-cloud-20261209",
+        "solution": "provider-quota-cloud-runner-v1"
+      }
     },
     {
       "id": "P2-provider-selection",
       "phase": 2,
       "title": "Automatic free AI provider selection with persistent quota and cooldown",
-      "status": "pending",
+      "status": "running",
       "dependencies": [
         "P2-selective-reproduction"
       ],
       "evidence": [],
       "failed_solutions": [],
-      "lock": null
+      "lock": {
+        "owner": "next-provider-cloud-20261209",
+        "solution": "provider-quota-cloud-runner-v1"
+      }
     },
     {
       "id": "P4-cloud-autonomous-runner",
       "phase": 4,
       "title": "Card-free cloud autonomous runner with Telegram summary",
-      "status": "pending",
+      "status": "running",
       "dependencies": [
         "P3-backend-baseline"
       ],
       "evidence": [],
       "failed_solutions": [],
-      "lock": null
+      "lock": {
+        "owner": "next-provider-cloud-20261209",
+        "solution": "provider-quota-cloud-runner-v1"
+      }
     }
   ]
 }
