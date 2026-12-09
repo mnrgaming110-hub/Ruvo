@@ -4,7 +4,11 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [main, 'cloud-engineer/qa-foundation']
+    branches: [main]
+
+concurrency:
+  group: ruvo-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -20,6 +24,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Validate declared Flutter assets before SDK setup
+        run: |
+          ruby -ryaml -rpathname <<'RUBY'
+          config = YAML.safe_load_file('pubspec.yaml')
+          flutter = config.fetch('flutter')
+          entries = Array(flutter['assets']).map { |entry| entry.is_a?(Hash) ? entry.fetch('path') : entry }
+          entries += Array(flutter['fonts']).flat_map { |family| family.fetch('fonts').map { |font| font.fetch('asset') } }
+          missing = entries.uniq.reject do |entry|
+            path = Pathname.new(entry)
+            next false if path.absolute? || path.each_filename.include?('..')
+            if entry.end_with?('/')
+              File.directory?(entry) && Dir.glob(File.join(entry, '*')).any? { |file| File.file?(file) && File.size?(file) }
+            else
+              File.file?(entry) && File.size?(entry)
+            end
+          end
+          abort "Missing or empty Flutter assets: #{missing.join(', ')}" unless missing.empty?
+          puts "Verified #{entries.uniq.length} declared asset entries"
+          RUBY
       - name: Install Flutter
         run: |
           git clone --branch 3.50.1 --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
