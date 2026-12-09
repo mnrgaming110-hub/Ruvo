@@ -13,6 +13,11 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=2, ge=1, le=10)
     db_max_overflow: int = Field(default=1, ge=0, le=5)
     cloud_secure_db: bool = False
+    memory_guard_enabled: bool = False
+    memory_guard_max_inflight: int = Field(default=12, ge=2, le=40)
+    memory_guard_heavy_inflight: int = Field(default=1, ge=1, le=4)
+    memory_guard_warn_percent: int = Field(default=75, ge=50, le=90)
+    memory_guard_critical_percent: int = Field(default=90, ge=70, le=98)
     web_app_origin: str = ""
     whatsapp_pilot_driver_id: int = 0
     whatsapp_pilot_origin: str = ""
@@ -94,6 +99,8 @@ class Settings(BaseSettings):
             not self.jwt_secret.strip() or not self.otp_secret.strip()
         ):
             raise ValueError("JWT_SECRET and OTP_SECRET must be set for staging or production.")
+        if self.memory_guard_warn_percent >= self.memory_guard_critical_percent:
+            raise ValueError("Memory warning threshold must be below critical threshold")
         if self.cloud_role == "standby" or self.cloud_secure_db:
             if self.app_env not in {"staging", "production"} or self.app_debug:
                 raise ValueError("Cloud safety mode requires staging/production and APP_DEBUG=false")

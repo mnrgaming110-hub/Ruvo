@@ -27,3 +27,15 @@ A healthy standby is not eligible for customer traffic until the gates above pas
 Never replay checkout, OTP or status mutations on a timeout; reconcile the original outcome.
 No active-active deployment until cross-instance idempotency and notification deduplication pass.
 The existing active mode remains unchanged. Environment role is not a distributed writer lock.
+
+## Memory Guardian staging setup
+- MEMORY_GUARD_ENABLED=true (default false for unchanged existing deployments)
+- MEMORY_GUARD_MAX_INFLIGHT=12; MEMORY_GUARD_HEAVY_INFLIGHT=1
+- MEMORY_GUARD_WARN_PERCENT=75; MEMORY_GUARD_CRITICAL_PERCENT=90
+- One Uvicorn process only: admission counters are process-local.
+- Unknown cgroup limit blocks known heavy routes while preserving core routes.
+- HTTP 429 with Retry-After is intentional load shedding, not an outage.
+- Health endpoints bypass this guard; infrastructure concurrency limits still apply.
+- Thresholds and path coverage require load testing before production activation.
+- Failover policy is a pure decision helper: no routing, promotion or writer fencing is implemented.
+- Hostless must use a dedicated read-only test database credential and TLS trust roots; never copy live secrets to the probe repo.

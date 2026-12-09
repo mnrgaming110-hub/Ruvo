@@ -88,7 +88,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt pytest==8.3.5
       - name: Run offline recovery safety tests
-        run: python -m unittest discover -s ../scripts -p test_ruvo_recovery.py
+        run: python -m unittest discover -s ../scripts -p 'test_ruvo_*.py'
       - name: Run complete backend regression suite
         env:
           DB_PORT: ${{ job.services.postgres.ports[5432] }}
@@ -120,7 +120,7 @@ jobs:
           trap 'docker logs ruvo-memory-ci || true; docker inspect --format "{{json .State}}" ruvo-memory-ci || true; docker rm -f ruvo-memory-ci || true' EXIT
           docker run -d --name ruvo-memory-ci --network host --memory 128m --memory-swap 128m --cpus 0.25 \
             -e DB_HOST -e DB_PORT -e DB_NAME -e DB_USER -e DB_PASSWORD -e JWT_SECRET -e OTP_SECRET \
-            -e PORT=18080 ruvo-memory-ci
+            -e MEMORY_GUARD_ENABLED=true -e PORT=18080 ruvo-memory-ci
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:18080/health > /dev/null; then break; fi
             sleep 2

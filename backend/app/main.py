@@ -24,6 +24,7 @@ from app.api.menu_scan import router as menu_scan_router
 from app.api.ruvo_web import mount_ruvo_web
 from app.services.fcm_push import firebase_push_ready
 from app.services.usage_limits import UsageLimitError
+from app.services.memory_guard import MemoryGuard
 
 logger = logging.getLogger("ruvo")
 
@@ -135,6 +136,9 @@ async def protect_standby(request: Request, call_next):
             headers={"Retry-After": "30", "Cache-Control": "no-store"},
         )
     return await call_next(request)
+
+
+app.add_middleware(MemoryGuard, settings=settings)
 
 
 local_web_origin = (
