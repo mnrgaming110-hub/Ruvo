@@ -24,3 +24,21 @@ class TeamTests(unittest.TestCase):
     def test_invalid_response_is_blocked(self):
         opener = MagicMock(side_effect=OSError("private"))
         self.assertEqual(ask("cloud", {}, "test", opener), {"state":"blocked","reason":"model request not verified"})
+
+    def test_parallel_calls_and_failure_isolation(self):
+        from threading import Barrier, Lock
+        barrier = Barrier(2, timeout=3)
+        lock = Lock()
+        seen = []
+        def caller(role, evidence, key):
+            with lock:
+                seen.append(role)
+            barrier.wait()
+            if role == "cloud":
+                raise RuntimeError("private")
+            return {"state": "advisory", "proposal": "test"}
+        report = coordinate({}, key="test", enabled=True, free_quota_verified=True, caller=caller)
+        self.assertCountEqual(seen, ROLES)
+        self.assertEqual(report["agents_responded"], 5)
+        self.assertEqual(report["agents"]["cloud"]["state"], "blocked")
+        self.assertEqual(report["supervisor"]["release"], "blocked")

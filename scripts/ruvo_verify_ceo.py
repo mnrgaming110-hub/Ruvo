@@ -1,0 +1,26 @@
+"""Independent deterministic report gate; no model key or execution of proposals."""
+import json
+import os
+from pathlib import Path
+
+def main():
+    report = json.loads(Path("ruvo-ceo-report.json").read_text())
+    roles = {"cloud", "software", "security", "quality", "finance", "innovation"}
+    agents = report["agents"]
+    checks = {
+        "six_roles": set(agents) == roles,
+        "six_calls": report["model_calls_attempted"] == 6,
+        "six_responses": all(a.get("state") == "advisory" and bool(a.get("proposal")) for a in agents.values()),
+        "correct_commit": report["commit"] == os.getenv("GITHUB_SHA", "local"),
+        "release_blocked": report["supervisor"]["release"] == "blocked",
+        "cloud_evidence": set(report["evidence"]) == {"Deplexo", "Hostless probe"},
+    }
+    for name, passed in checks.items():
+        print(f"{name}: {'PASS' if passed else 'FAIL'}")
+    print("Cloud health (not a release qualification):")
+    for name, detail in report["evidence"].items():
+        print(f"{name}: {detail['status']} / {detail['detail']}")
+    return 0 if all(checks.values()) else 1
+
+if __name__ == "__main__":
+    raise SystemExit(main())

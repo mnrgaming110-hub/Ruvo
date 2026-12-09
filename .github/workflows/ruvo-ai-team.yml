@@ -1,26 +1,40 @@
 name: RUVO CEO agent qualification
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'scripts/ruvo_ai_team.py'
       - 'scripts/test_ruvo_ai_team.py'
+      - 'scripts/ruvo_verify_ceo.py'
       - '.github/workflows/ruvo-ai-team.yml'
 permissions:
   contents: read
+concurrency:
+  group: ruvo-ai-qualification
+  cancel-in-progress: false
 jobs:
   qualify:
-    if: github.event.pull_request.number == 3 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'cloud-engineer/qa-foundation'
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-engineer/qa-foundation') || (github.event_name == 'pull_request' && github.event.pull_request.number == 3 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'cloud-engineer/qa-foundation')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python3 -m unittest discover -s scripts -p test_ruvo_ai_team.py
-      - name: Collect CEO evidence report without model charges
+      - run: python3 -m unittest discover -s scripts -p 'test_ruvo_*.py'
+      - name: Run six bounded AI agents
+        env:
+          RUVO_AGENT_GEMINI_API_KEY: ${{ secrets.RUVO_AGENT_GEMINI_API_KEY }}
+          RUVO_AI_ENABLED: 'true'
+          RUVO_AI_FREE_QUOTA_VERIFIED: 'true'
         run: python3 scripts/ruvo_ai_team.py
+      - name: Independently verify report
+        if: always()
+        run: python3 scripts/ruvo_verify_ceo.py
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: ruvo-ceo-evidence
           path: ruvo-ceo-report.json
           retention-days: 1
+          if-no-files-found: error
