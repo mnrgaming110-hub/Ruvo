@@ -1,0 +1,166 @@
+{
+  "schema": 1,
+  "tasks": [
+    {
+      "id": "P1-agent-audit",
+      "phase": 1,
+      "title": "Six live agents and scoped Hostless audit",
+      "status": "verified",
+      "dependencies": [],
+      "evidence": [
+        {
+          "commit": "2a78fb809fddb4e44a9a26ed1b1204a0d659494b",
+          "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48392883658",
+          "result": "success"
+        },
+        {
+          "commit": "2a78fb809fddb4e44a9a26ed1b1204a0d659494b",
+          "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48392883542",
+          "result": "success"
+        }
+      ],
+      "failed_solutions": [],
+      "lock": null
+    },
+    {
+      "id": "P2-selective-reproduction",
+      "phase": 2,
+      "title": "Selective failure reproduction and regression coverage",
+      "status": "verified",
+      "dependencies": [],
+      "evidence": [
+        {
+          "commit": "2a78fb809fddb4e44a9a26ed1b1204a0d659494b",
+          "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48392883612",
+          "result": "success"
+        },
+        {
+          "commit": "2a78fb809fddb4e44a9a26ed1b1204a0d659494b",
+          "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48392883658",
+          "result": "success"
+        }
+      ],
+      "failed_solutions": [],
+      "lock": null
+    },
+    {
+      "id": "P2-automatic-repair",
+      "phase": 2,
+      "title": "Independently tested bounded automatic repair",
+      "status": "pending",
+      "dependencies": [
+        "P2-selective-reproduction"
+      ],
+      "evidence": [],
+      "failed_solutions": [],
+      "lock": null
+    },
+    {
+      "id": "P3-backend-baseline",
+      "phase": 3,
+      "title": "Backend regression, PostgreSQL connectivity, memory workloads",
+      "status": "verified",
+      "dependencies": [],
+      "evidence": [
+        {
+          "commit": "2a78fb809fddb4e44a9a26ed1b1204a0d659494b",
+          "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48392883612",
+          "result": "success"
+        }
+      ],
+      "failed_solutions": [],
+      "lock": null
+    },
+    {
+      "id": "P3-restore-failover",
+      "phase": 3,
+      "title": "Isolated database restore and fenced failover",
+      "status": "pending",
+      "dependencies": [
+        "P3-backend-baseline"
+      ],
+      "evidence": [],
+      "failed_solutions": [],
+      "lock": null
+    },
+    {
+      "id": "P4-incident-alert",
+      "phase": 4,
+      "title": "Persistent incident state and live alert delivery",
+      "status": "pending",
+      "dependencies": [],
+      "evidence": [],
+      "failed_solutions": [],
+      "lock": null
+    },
+    {
+      "id": "P5-P6-flutter-baseline",
+      "phase": 5,
+      "title": "Flutter analysis and tests shared by both apps",
+      "status": "verified",
+      "dependencies": [],
+      "evidence": [
+        {
+          "commit": "2a78fb809fddb4e44a9a26ed1b1204a0d659494b",
+          "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48392883612",
+          "result": "success"
+        }
+      ],
+      "failed_solutions": [],
+      "lock": null
+    },
+    {
+      "id": "P5-order-lifecycle",
+      "phase": 5,
+      "title": "Customer end-to-end staging lifecycle",
+      "status": "pending",
+      "dependencies": [
+        "P5-P6-flutter-baseline"
+      ],
+      "evidence": [],
+      "failed_solutions": [],
+      "lock": null
+    },
+    {
+      "id": "P6-rider-lifecycle",
+      "phase": 6,
+      "title": "Rider end-to-end staging lifecycle",
+      "status": "pending",
+      "dependencies": [
+        "P5-P6-flutter-baseline"
+      ],
+      "evidence": [],
+      "failed_solutions": [],
+      "lock": null
+    },
+    {
+      "id": "P7-dashboard",
+      "phase": 7,
+      "title": "Operational CEO dashboard with verified task outcomes",
+      "status": "pending",
+      "dependencies": [
+        "P1-agent-audit"
+      ],
+      "evidence": [],
+      "failed_solutions": [],
+      "lock": null
+    },
+    {
+      "id": "P8-release-qualification",
+      "phase": 8,
+      "title": "Integrated release qualification and approval",
+      "status": "pending",
+      "dependencies": [
+        "P2-automatic-repair",
+        "P3-restore-failover",
+        "P4-incident-alert",
+        "P5-order-lifecycle",
+        "P6-rider-lifecycle",
+        "P7-dashboard"
+      ],
+      "evidence": [],
+      "failed_solutions": [],
+      "lock": null
+    }
+  ]
+}

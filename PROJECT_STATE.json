@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "branch": "cloud-engineer/qa-foundation",
+  "pr": 3,
+  "evidence_baseline": "2a78fb809fddb4e44a9a26ed1b1204a0d659494b",
+  "phases": [
+    {
+      "phase": 1,
+      "name": "AI engineering foundation",
+      "roles": [
+        "cloud",
+        "quality",
+        "security"
+      ],
+      "objective": "Maintain six-agent qualification and scoped audit",
+      "status": "uncertified"
+    },
+    {
+      "phase": 2,
+      "name": "Autonomous software engineering",
+      "roles": [
+        "software",
+        "quality",
+        "security"
+      ],
+      "objective": "Reproduce failures and propose independently tested repairs",
+      "status": "uncertified"
+    },
+    {
+      "phase": 3,
+      "name": "Cloud infrastructure intelligence",
+      "roles": [
+        "cloud",
+        "finance",
+        "security"
+      ],
+      "objective": "Qualify isolated database, backup, recovery and failover",
+      "status": "uncertified"
+    },
+    {
+      "phase": 4,
+      "name": "24/7 monitoring and reporting",
+      "roles": [
+        "cloud",
+        "quality",
+        "finance"
+      ],
+      "objective": "Qualify incident alerts and CEO reporting without paid scheduling",
+      "status": "uncertified"
+    },
+    {
+      "phase": 5,
+      "name": "RUVO Order app",
+      "roles": [
+        "software",
+        "quality",
+        "security"
+      ],
+      "objective": "Qualify OTP, menu, checkout and customer tracking",
+      "status": "uncertified"
+    },
+    {
+      "phase": 6,
+      "name": "RUVO Rider app",
+      "roles": [
+        "software",
+        "quality",
+        "innovation"
+      ],
+      "objective": "Qualify availability, acceptance, delivery and earnings",
+      "status": "uncertified"
+    },
+    {
+      "phase": 7,
+      "name": "CEO AI Command Center",
+      "roles": [
+        "software",
+        "innovation",
+        "finance"
+      ],
+      "objective": "Produce evidence-linked progress and prioritization reports",
+      "status": "uncertified"
+    },
+    {
+      "phase": 8,
+      "name": "Release and expansion",
+      "roles": [
+        "quality",
+        "security",
+        "finance",
+        "innovation"
+      ],
+      "objective": "Prepare release evidence and market research; no release before approval",
+      "status": "uncertified"
+    }
+  ],
+  "phase_1_note": "Supporting qualification and scoped audit evidence recorded; phase certification gate not yet implemented.",
+  "automation": "Preserve existing cadence",
+  "zero_cost": true
+}

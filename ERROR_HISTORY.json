@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "errors": [
+    {
+      "id": "E-selective-reproduction",
+      "description": "Failed check reproduction previously repeated green checks",
+      "status": "resolved",
+      "solution": "Select only failed/unverified checks",
+      "evidence_commit": "2a78fb809fddb4e44a9a26ed1b1204a0d659494b",
+      "run": 48392883658
+    }
+  ],
+  "failed_solutions": []
+}
