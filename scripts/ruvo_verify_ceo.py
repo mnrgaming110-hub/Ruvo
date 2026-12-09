@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from ruvo_engineering_evidence import CHECKS, review_queue
 from ruvo_parallel_plan import phase_register
+from ruvo_acceptance import acceptance_gaps
 
 def main():
     report = json.loads(Path("ruvo-ceo-report.json").read_text())
@@ -15,6 +16,7 @@ def main():
         "engineering_passed": set(engineering) == set(CHECKS) and all(v == "passed" for v in engineering.values()),
         "review_queue_consistent": report.get("review_queue") == review_queue(engineering),
         "eight_workstreams_registered": report.get("parallel_phases") == phase_register(),
+        "acceptance_gaps_disclosed": report.get("phase_acceptance") == acceptance_gaps(),
         "six_roles": set(agents) == roles,
         "six_calls": report["model_calls_attempted"] == 6,
         "six_responses": all(a.get("state") == "advisory" and bool(a.get("proposal")) for a in agents.values()),

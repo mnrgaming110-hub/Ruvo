@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ruvo_incident_monitor import TARGETS, inspect
 from ruvo_engineering_evidence import collect_engineering, review_queue
 from ruvo_parallel_plan import phase_register, tracks_for
+from ruvo_acceptance import acceptance_gaps
 
 ROLES = {
     "cloud": "Diagnose availability and propose safe cloud reliability improvements.",
@@ -97,6 +98,7 @@ def coordinate(evidence, *, key="", enabled=False, free_quota_verified=False, ca
         "engineering_checks": engineering,
         "review_queue": review_queue(engineering),
         "parallel_phases": phase_register(),
+        "phase_acceptance": acceptance_gaps(),
         "model_calls_attempted": len(ROLES) if allowed else 0,
         "agents_responded": sum(a.get("state") == "advisory" for a in agents.values()),
         "free_eligibility": "operator-confirmed" if free_quota_verified else "unverified",

@@ -5,7 +5,7 @@ from ruvo_engineering_evidence import collect_engineering, review_queue
 
 class EngineeringEvidenceTests(unittest.TestCase):
     def test_status_only(self):
-        run = MagicMock(side_effect=[MagicMock(returncode=0), MagicMock(returncode=1)])
+        run = MagicMock(side_effect=lambda args, **kw: MagicMock(returncode=0 if "-m" in args else 1))
         evidence = collect_engineering(run)
         self.assertEqual(evidence, {"safety_regression": "passed", "version_guard": "failed"})
         self.assertEqual(run.call_count, 2)
@@ -21,3 +21,11 @@ class EngineeringEvidenceTests(unittest.TestCase):
 
     def test_pass_does_not_create_bug(self):
         self.assertEqual(review_queue({"version_guard": "passed"}), [])
+
+    def test_independent_checks_overlap(self):
+        from threading import Barrier
+        barrier = Barrier(2, timeout=3)
+        def run(args, **kwargs):
+            barrier.wait()
+            return MagicMock(returncode=0)
+        self.assertEqual(set(collect_engineering(run).values()), {"passed"})
