@@ -202,16 +202,19 @@
       "id": "P4-cloud-autonomous-runner",
       "phase": 4,
       "title": "Card-free cloud autonomous runner with Telegram summary",
-      "status": "running",
+      "status": "verified",
       "dependencies": [
         "P3-backend-baseline"
       ],
-      "evidence": [],
+      "evidence": [
+        {
+          "commit": "16d092b6367c90bf6005a7ce1e4ff4ac4530c84c",
+          "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48426082608",
+          "result": "success"
+        }
+      ],
       "failed_solutions": [],
-      "lock": {
-        "owner": "next-provider-cloud-20261209",
-        "solution": "provider-quota-cloud-runner-v1"
-      }
+      "lock": null
     }
   ]
 }
