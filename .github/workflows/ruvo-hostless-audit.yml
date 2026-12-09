@@ -1,0 +1,23 @@
+name: RUVO Hostless read-only audit
+on:
+  pull_request:
+    paths:
+      - 'scripts/ruvo_hostless_inspect.py'
+      - 'scripts/test_ruvo_hostless_inspect.py'
+      - '.github/workflows/ruvo-hostless-audit.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.event.pull_request.number == 3 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'cloud-engineer/qa-foundation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p test_ruvo_hostless_inspect.py
+      - name: Verify scoped Hostless API access
+        env:
+          HOSTLESS_API_KEY: ${{ secrets.HOSTLESS_API_KEY }}
+        run: python3 scripts/ruvo_hostless_inspect.py
