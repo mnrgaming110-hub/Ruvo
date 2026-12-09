@@ -10,7 +10,12 @@ CHECKS = {
     "version_guard": ("scripts/ruvo_version_guard.py", "--self-test"),
 }
 
-def collect_engineering(run=subprocess.run):
+def collect_engineering(run=subprocess.run, *, selected=None):
+    names = set(CHECKS) if selected is None else set(selected)
+    if not names <= CHECKS.keys():
+        raise ValueError("Unknown engineering check")
+    if not names:
+        return {}
     def execute(item):
         name, args = item
         try:
@@ -21,7 +26,7 @@ def collect_engineering(run=subprocess.run):
         except (OSError, subprocess.TimeoutExpired):
             return name, "unverified"
     with ThreadPoolExecutor(max_workers=2) as pool:
-        return dict(pool.map(execute, CHECKS.items()))
+        return dict(pool.map(execute, ((name, args) for name, args in CHECKS.items() if name in names)))
 
 def review_queue(engineering):
     return [{"check": name, "status": status, "action": "reproduce and investigate"}
