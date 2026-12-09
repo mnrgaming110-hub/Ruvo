@@ -2,12 +2,17 @@
 import json
 import os
 from pathlib import Path
+from ruvo_engineering_evidence import CHECKS, review_queue
 
 def main():
     report = json.loads(Path("ruvo-ceo-report.json").read_text())
     roles = {"cloud", "software", "security", "quality", "finance", "innovation"}
     agents = report["agents"]
+    engineering = report.get("engineering_checks", {})
     checks = {
+        "engineering_schema": set(engineering) == set(CHECKS) and all(v in {"passed", "failed", "unverified"} for v in engineering.values()),
+        "engineering_passed": set(engineering) == set(CHECKS) and all(v == "passed" for v in engineering.values()),
+        "review_queue_consistent": report.get("review_queue") == review_queue(engineering),
         "six_roles": set(agents) == roles,
         "six_calls": report["model_calls_attempted"] == 6,
         "six_responses": all(a.get("state") == "advisory" and bool(a.get("proposal")) for a in agents.values()),
