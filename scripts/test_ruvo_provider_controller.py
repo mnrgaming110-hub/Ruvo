@@ -1,10 +1,34 @@
-﻿import os
+﻿import email.message
+import json
+import os
+import tempfile
 import unittest
+import urllib.error
+from pathlib import Path
 from unittest.mock import patch
 import ruvo_provider_controller as controller
 
 
+class FakeResponse:
+    status = 200
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, limit=-1):
+        return json.dumps(self.payload).encode("utf-8")
+
+
 class ProviderTests(unittest.TestCase):
+
+    def setUp(self):
+        controller._MEMORY_STATE.clear()
 
     def test_token_estimation(self):
         self.assertGreater(
@@ -66,10 +90,98 @@ class ProviderTests(unittest.TestCase):
             "urllib.request.urlopen"
         ) as request:
             result = controller.call_groq(
-                controller.MODELS[0], "x" * 10000
+                controller.MODELS[0], "x" * 20000
             )
             self.assertFalse(result["success"])
+            self.assertEqual(result["error"], "Input exceeds token budget")
             request.assert_not_called()
+
+    def test_gemini_requires_verified_free_tier(self):
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("RUVO_AGENT_GEMINI_API_KEY", "RUVO_GEMINI_FREE_VERIFIED",
+                            "RUVO_AI_FREE_QUOTA_VERIFIED")}
+        with patch.dict(os.environ, env, clear=True), patch(
+                "urllib.request.urlopen") as request:
+            result = controller.call_gemini(controller.GEMINI_MODEL, "test")
+            self.assertFalse(result["success"])
+            request.assert_not_called()
+
+    def test_local_disabled_by_default(self):
+        with patch.dict(os.environ, {"RUVO_LOCAL_ENABLED": "0"}), patch(
+                "urllib.request.urlopen") as request:
+            result = controller.call_ollama("qwen3.5:9b", "test")
+            self.assertFalse(result["success"])
+            request.assert_not_called()
+
+    def test_generate_no_provider_configured(self):
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("RUVO_AGENT_GEMINI_API_KEY", "GROQ_API_KEY",
+                            "RUVO_GEMINI_FREE_VERIFIED", "RUVO_AI_FREE_QUOTA_VERIFIED",
+                            "RUVO_GROQ_FREE_VERIFIED", "RUVO_LOCAL_ENABLED")}
+        with patch.dict(os.environ, env, clear=True):
+            result = controller.generate("test")
+            self.assertFalse(result["success"])
+            self.assertEqual(result["error"], "no free provider available")
+
+    def test_daily_quota_cap_persists_and_blocks_network(self):
+        payload = {"choices": [{"message": {"content": "OK"}}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            state = str(Path(tmp) / "providers.json")
+            env = {"RUVO_GROQ_FREE_VERIFIED": "1", "GROQ_API_KEY": "test-only",
+                   "RUVO_PROVIDER_STATE_FILE": state, "RUVO_PROVIDER_DAILY_CALLS": "1"}
+            with patch.dict(os.environ, env), patch(
+                    "urllib.request.urlopen",
+                    return_value=FakeResponse(payload)) as request:
+                first = controller.call_groq(controller.MODELS[0], "test")
+                second = controller.call_groq(controller.MODELS[1], "test")
+            self.assertTrue(first["success"])
+            self.assertFalse(second["success"])
+            self.assertEqual(second["error"], "daily quota exhausted")
+            self.assertEqual(request.call_count, 1)
+            saved = json.loads(Path(state).read_text(encoding="utf-8"))
+            self.assertEqual(saved["groq"]["calls"], 1)
+
+    def test_429_sets_persisted_cooldown(self):
+        headers = email.message.Message()
+        headers["Retry-After"] = "120"
+        error = urllib.error.HTTPError(
+            "https://api.groq.com/openai/v1/chat/completions", 429,
+            "Too Many Requests", headers, None)
+        with tempfile.TemporaryDirectory() as tmp:
+            state = str(Path(tmp) / "providers.json")
+            env = {"RUVO_GROQ_FREE_VERIFIED": "1", "GROQ_API_KEY": "test-only",
+                   "RUVO_PROVIDER_STATE_FILE": state}
+            with patch.dict(os.environ, env), patch(
+                    "urllib.request.urlopen", side_effect=error) as request:
+                first = controller.call_groq(controller.MODELS[0], "test")
+                second = controller.call_groq(controller.MODELS[0], "test")
+            self.assertEqual(first["error"], "rate_limited")
+            self.assertEqual(first["retry_after"], 120)
+            self.assertEqual(second["error"], "rate_limited")
+            self.assertGreater(second.get("retry_after", 0), 0)
+            self.assertEqual(request.call_count, 1)
+
+    def test_corrupt_quota_state_blocks_without_network(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "providers.json"
+            state.write_text("not json", encoding="utf-8")
+            env = {"RUVO_GROQ_FREE_VERIFIED": "1", "GROQ_API_KEY": "test-only",
+                   "RUVO_PROVIDER_STATE_FILE": str(state)}
+            with patch.dict(os.environ, env), patch(
+                    "urllib.request.urlopen") as request:
+                result = controller.call_groq(controller.MODELS[0], "test")
+            self.assertFalse(result["success"])
+            self.assertEqual(result["error"], "quota state unavailable")
+            request.assert_not_called()
+
+    def test_configured_providers_never_leak_secrets(self):
+        env = {"RUVO_AGENT_GEMINI_API_KEY": "secret-key-value",
+               "RUVO_GEMINI_FREE_VERIFIED": "1", "GROQ_API_KEY": "groq-secret",
+               "RUVO_GROQ_FREE_VERIFIED": "1"}
+        with patch.dict(os.environ, env):
+            summary = controller.configured_providers()
+        self.assertEqual(summary, {"gemini": True, "groq": True, "ollama_local": False})
+        self.assertNotIn("secret", json.dumps(summary))
 
 
 if __name__ == "__main__":

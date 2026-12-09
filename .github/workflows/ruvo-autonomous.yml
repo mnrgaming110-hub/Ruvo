@@ -1,0 +1,62 @@
+name: RUVO autonomous cloud runner
+
+# Card-free cloud execution: GitHub-hosted runners, no server, no card.
+# IMPORTANT (GitHub rule): `schedule` and `workflow_dispatch` events only fire
+# when this workflow file exists on the DEFAULT branch (main). Until an
+# owner-approved merge lands it there, the pull_request trigger below is what
+# produces QA evidence on cloud-engineer/qa-foundation, and the cron is inert.
+# Hourly cron uses minute 17 (GitHub warns runs at minute 0 are most likely
+# to be delayed or dropped under load; scheduled runs may still be delayed).
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/ruvo_autonomous_runner.py'
+      - 'scripts/test_ruvo_autonomous_runner.py'
+      - 'scripts/ruvo_provider_controller.py'
+      - 'scripts/test_ruvo_provider_controller.py'
+      - '.github/workflows/ruvo-autonomous.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ruvo-autonomous-runner
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-engineer/qa-foundation') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.number == 3 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'cloud-engineer/qa-foundation')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # Read-only runner: regression discover + public probes + Telegram alert
+      # on failure only. No model calls, no ledger writes, no pushes.
+      # Missing Telegram secrets degrade to "pending/not configured" (see
+      # docs/AUTONOMOUS_EXECUTION.md); the job still uploads its report.
+      - name: Run autonomous RUVO runner
+        env:
+          RUVO_TELEGRAM_BOT_TOKEN: ${{ secrets.RUVO_TELEGRAM_BOT_TOKEN }}
+          RUVO_TELEGRAM_CHAT_ID: ${{ secrets.RUVO_TELEGRAM_CHAT_ID }}
+          RUVO_PROVIDER_STATE_FILE: ${{ runner.temp }}/ruvo-provider-state.json
+        run: python3 scripts/ruvo_autonomous_runner.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ruvo-autonomous-report
+          path: ruvo-autonomous-report.json
+          retention-days: 7
+          if-no-files-found: error
