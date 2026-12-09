@@ -42,3 +42,9 @@ class TeamTests(unittest.TestCase):
         self.assertEqual(report["agents_responded"], 5)
         self.assertEqual(report["agents"]["cloud"]["state"], "blocked")
         self.assertEqual(report["supervisor"]["release"], "blocked")
+
+    def test_provider_503_classified_without_extra_calls(self):
+        from urllib.error import HTTPError
+        opener = MagicMock(side_effect=HTTPError("https://example.invalid", 503, "private", {}, None))
+        self.assertEqual(ask("quality", {}, "test", opener), {"state": "blocked", "reason": "provider unavailable", "http_status": 503})
+        opener.assert_called_once()

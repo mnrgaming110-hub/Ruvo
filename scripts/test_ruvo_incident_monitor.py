@@ -29,3 +29,14 @@ class IncidentTests(unittest.TestCase):
         payload = json.loads(opener.call_args.args[0].data)
         self.assertEqual(payload["text"], "test incident")
         self.assertFalse(payload["allow_paid_broadcast"])
+
+    def test_parallel_probe_failure_isolated(self):
+        from threading import Barrier
+        from ruvo_incident_monitor import inspect_all
+        barrier = Barrier(2, timeout=3)
+        def check(target):
+            barrier.wait()
+            if target[0] == "Deplexo":
+                raise RuntimeError("private")
+            return target[0], True, "healthy"
+        self.assertEqual(inspect_all(check), [("Deplexo", False, "probe execution unverified"), ("Hostless probe", True, "healthy")])

@@ -4,6 +4,7 @@ import os
 import re
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from ruvo_health_monitor import probe
 from ruvo_incident_state import load, save, deliver
 
@@ -44,8 +45,17 @@ def notify(message, token, chat, opener=None):
         # Never log token-bearing URL or exception text.
         return False
 
+def inspect_all(check=inspect):
+    def guarded(target):
+        try:
+            return check(target)
+        except Exception:
+            return target[0], False, "probe execution unverified"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return list(pool.map(guarded, TARGETS))
+
 def main():
-    results = [inspect(target) for target in TARGETS]
+    results = inspect_all()
     lines = ["RUVO external incident check"] + [f"{name}: {detail}" for name, _, detail in results]
     print("\n".join(lines))
     failed = any(not ok for _, ok, _ in results)

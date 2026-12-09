@@ -65,7 +65,7 @@ def ask(role, evidence, key, opener=None):
         proposal = re.sub(r"(?:AIza[\w-]{20,}|hlk_[\w-]+|gh[pousr]_[\w-]+|github_pat_[\w-]+)", "[redacted]", proposal)
         return {"state": "advisory", "proposal": proposal}
     except urllib.error.HTTPError as exc:
-        reason = {429: "quota or rate limit", 401: "authentication rejected", 403: "access forbidden", 400: "request rejected"}.get(exc.code, "provider HTTP error")
+        reason = {429: "quota or rate limit", 401: "authentication rejected", 403: "access forbidden", 400: "request rejected", 408: "provider request timeout", 500: "provider internal error", 502: "provider gateway error", 503: "provider unavailable", 504: "provider gateway timeout"}.get(exc.code, "provider HTTP error")
         return {"state": "blocked", "reason": reason, "http_status": exc.code}
     except (TimeoutError, socket.timeout):
         return {"state": "blocked", "reason": "model request timeout"}
@@ -129,7 +129,9 @@ def main():
     print("CEO report written. Model calls attempted:", report["model_calls_attempted"])
     for role, result in report["agents"].items():
         if result.get("state") != "advisory":
-            print(role + ": " + result.get("reason", "unverified"))
+            status = result.get("http_status")
+            suffix = f" (HTTP {status})" if isinstance(status, int) else ""
+            print(role + ": " + result.get("reason", "unverified") + suffix)
     print("Release blocked until independent evidence and approval.")
     if os.getenv("RUVO_AI_ENABLED") == "true" and report["agents_responded"] != len(ROLES):
         return 1
