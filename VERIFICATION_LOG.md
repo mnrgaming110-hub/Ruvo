@@ -18,3 +18,5 @@ Candidate 46873efc: CEO #27, Hostless #29, regression #56 succeeded (runs 483960
 Added isolated bare-Git publication test and local HTML CEO ledger renderer with escaping test. Independent CI pending.
 
 Ledger event: {"action": "claim", "evidence": null, "owner": "next-provider-cloud-20261209", "status": "", "task": "", "tasks": ["P2-ledger-persistence", "P2-provider-selection", "P4-cloud-autonomous-runner"]}
+
+Ledger event: {"action": "finish", "evidence": {"commit": "c58c0556b82f421659d6d4e55c6c40e75e08e788", "result": "success", "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48397871927"}, "owner": "next-provider-cloud-20261209", "status": "verified", "task": "P2-ledger-persistence", "tasks": []}

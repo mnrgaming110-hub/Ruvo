@@ -103,7 +103,6 @@
   },
   "continuation": {
     "active": [
-      "P2-ledger-persistence",
       "P2-provider-selection",
       "P4-cloud-autonomous-runner"
     ],
@@ -112,7 +111,8 @@
       "P1-agent-audit",
       "P2-selective-reproduction",
       "P3-backend-baseline",
-      "P5-P6-flutter-baseline"
+      "P5-P6-flutter-baseline",
+      "P2-ledger-persistence"
     ],
     "blocked": []
   }

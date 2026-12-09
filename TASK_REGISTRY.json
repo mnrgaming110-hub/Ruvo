@@ -166,16 +166,19 @@
       "id": "P2-ledger-persistence",
       "phase": 2,
       "title": "Persistent atomic execution ledger and agent context integration",
-      "status": "running",
+      "status": "verified",
       "dependencies": [
         "P2-selective-reproduction"
       ],
-      "evidence": [],
+      "evidence": [
+        {
+          "commit": "c58c0556b82f421659d6d4e55c6c40e75e08e788",
+          "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48397871927",
+          "result": "success"
+        }
+      ],
       "failed_solutions": [],
-      "lock": {
-        "owner": "next-provider-cloud-20261209",
-        "solution": "provider-quota-cloud-runner-v1"
-      }
+      "lock": null
     },
     {
       "id": "P2-provider-selection",
