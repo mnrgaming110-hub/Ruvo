@@ -11,12 +11,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
-def inspect(path, token, opener=None):
+def _inspect_once(path, token, opener=None, bearer=False):
     if path not in ROUTES:
         raise ValueError("Route not approved")
     if not token.startswith("hlk_") or any(c.isspace() for c in token):
         raise ValueError("Invalid credential format")
-    request = urllib.request.Request(BASE + path, headers={"Authorization": token, "Accept": "application/json"}, method="GET")
+    request = urllib.request.Request(BASE + path, headers={"Authorization": ("Bearer " + token if bearer else token), "Accept": "application/json"}, method="GET")
     try:
         with (opener or urllib.request.build_opener(NoRedirect()).open)(request, timeout=15) as response:
             data = response.read(2000001)
@@ -41,6 +41,15 @@ def inspect(path, token, opener=None):
         return False, "HTTP " + str(exc.code) + reason
     except (OSError, ValueError):
         return False, "response unverified"
+
+def inspect(path, token, opener=None):
+    if token == "hlk_" or len(token) <= 12 and opener is None:
+        raise ValueError("Credential appears incomplete")
+    ok, detail = _inspect_once(path, token, opener)
+    if not ok and detail.startswith(("HTTP 401", "HTTP 403")):
+        retry_ok, retry_detail = _inspect_once(path, token, opener, bearer=True)
+        return retry_ok, "raw: " + detail + "; bearer: " + retry_detail
+    return ok, detail
 
 def main():
     token = os.getenv("HOSTLESS_API_KEY", "")
