@@ -137,13 +137,16 @@
       "id": "P7-dashboard",
       "phase": 7,
       "title": "Operational CEO dashboard with verified task outcomes",
-      "status": "pending",
+      "status": "running",
       "dependencies": [
         "P1-agent-audit"
       ],
       "evidence": [],
       "failed_solutions": [],
-      "lock": null
+      "lock": {
+        "owner": "executor-batch-01",
+        "solution": "ledger-git-integration-and-dashboard-v1"
+      }
     },
     {
       "id": "P8-release-qualification",
@@ -166,13 +169,16 @@
       "id": "P2-ledger-persistence",
       "phase": 2,
       "title": "Persistent atomic execution ledger and agent context integration",
-      "status": "pending",
+      "status": "running",
       "dependencies": [
         "P2-selective-reproduction"
       ],
       "evidence": [],
       "failed_solutions": [],
-      "lock": null
+      "lock": {
+        "owner": "executor-batch-01",
+        "solution": "ledger-git-integration-and-dashboard-v1"
+      }
     }
   ]
 }
