@@ -1,0 +1,26 @@
+name: RUVO CEO agent qualification
+on:
+  pull_request:
+    paths:
+      - 'scripts/ruvo_ai_team.py'
+      - 'scripts/test_ruvo_ai_team.py'
+      - '.github/workflows/ruvo-ai-team.yml'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: github.event.pull_request.number == 3 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'cloud-engineer/qa-foundation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p test_ruvo_ai_team.py
+      - name: Collect CEO evidence report without model charges
+        run: python3 scripts/ruvo_ai_team.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ruvo-ceo-evidence
+          path: ruvo-ceo-report.json
+          retention-days: 1
