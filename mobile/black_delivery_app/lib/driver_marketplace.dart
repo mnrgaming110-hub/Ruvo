@@ -2742,7 +2742,9 @@ class _BuyerDriverLocationScreenState extends State<BuyerDriverLocationScreen>
     _poll = Timer.periodic(const Duration(seconds: 5), (_) {
       pollTick++;
       if (!mounted || _orderCompleted || !_visible ||
-          ModalRoute.of(context)?.isCurrent != true) return;
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
       final lastFix = _lastFirestoreFixAt;
       final fresh = lastFix != null &&
           DateTime.now().difference(lastFix) < const Duration(seconds: 12);
