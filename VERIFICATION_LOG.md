@@ -14,3 +14,5 @@ Claimed P2-ledger-persistence at e88611ac53d652b6c278a664158ad38693f7230e; no ne
 CLI implementation completed; claim released, runtime tests pending. No acceptance certification claimed.
 
 Candidate 46873efc: CEO #27, Hostless #29, regression #56 succeeded (runs 48396040862, 48396040690, 48396040848). No claim of real concurrent publication or live dashboard qualification.
+
+Added isolated bare-Git publication test and local HTML CEO ledger renderer with escaping test. Independent CI pending.

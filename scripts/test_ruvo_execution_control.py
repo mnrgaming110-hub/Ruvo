@@ -54,3 +54,34 @@ class ExecutionControlTests(unittest.TestCase):
             push.assert_not_called()
             self.assertEqual(main(["claim","--owner","worker","--expected-head","a"*40,"--ids","b","--solution","fix"]),0)
             self.assertEqual(push.call_args.args[1]["TASK_REGISTRY.json"]["tasks"][1]["status"],"running")
+
+    def test_real_git_stale_writer_rejected(self):
+        import tempfile
+        import subprocess
+        from pathlib import Path
+        from ruvo_execution_control import publish
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            def git(cwd,*args):
+                return subprocess.check_output(["git",*args],cwd=cwd,stderr=subprocess.STDOUT,text=True).strip()
+            git(root,"init","--bare","remote.git")
+            git(root,"clone",str(root/"remote.git"),"one")
+            one=root/"one"
+            git(one,"config","user.name","Test")
+            git(one,"config","user.email","test@example.invalid")
+            git(one,"checkout","-b","cloud-engineer/qa-foundation")
+            (one/"seed").write_text("seed")
+            git(one,"add","seed")
+            git(one,"commit","-m","seed")
+            git(one,"push","origin","HEAD")
+            git(root,"clone","-b","cloud-engineer/qa-foundation",str(root/"remote.git"),"two")
+            two=root/"two"
+            git(two,"config","user.name","Test")
+            git(two,"config","user.email","test@example.invalid")
+            head=git(one,"rev-parse","HEAD")
+            data={"TASK_REGISTRY.json":self.r,"PROJECT_STATE.json":{},"ERROR_HISTORY.json":{},"HANDOVER.md":"first","VERIFICATION_LOG.md":"test"}
+            new=publish(one,data,head)
+            self.assertNotEqual(head,new)
+            with self.assertRaises(ValueError):
+                publish(two,data,head)
+            self.assertEqual(git(two,"rev-parse","HEAD"),head)

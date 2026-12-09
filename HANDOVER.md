@@ -9,3 +9,5 @@ Active lock: P2-ledger-persistence, owner next-ledger-cli. Implement runnable tr
 Claim released after CLI implementation; P2-ledger-persistence remains pending independent verification. Next: verify CLI and real concurrent Git publication, then integrate engineering runners. Eligible: P2-automatic-repair, P3-restore-failover, P4-incident-alert, P5-order-lifecycle, P6-rider-lifecycle, P7-dashboard, P2-ledger-persistence.
 
 Active batch executor-batch-01: P2-ledger-persistence and P7-dashboard. Verify isolated Git publication and implement evidence-linked dashboard; release claims with explicit outcomes before ending.
+
+Batch executor-batch-01 released: local read-only dashboard and real isolated Git stale-writer regression test implemented; await CI evidence, then advance remaining eligible tasks. No live dashboard or full ledger certification claimed.
