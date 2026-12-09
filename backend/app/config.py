@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     db_password: str
     db_sslmode: Literal["disable", "allow", "prefer", "require", "verify-ca", "verify-full"] = "prefer"
 
+    db_sslrootcert: str = ""
+
     jwt_secret: str
     otp_secret: str
 

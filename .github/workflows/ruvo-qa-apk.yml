@@ -1,0 +1,89 @@
+name: RUVO opt-in QA APK
+on:
+  pull_request:
+    types: [labeled]
+permissions:
+  contents: read
+concurrency:
+  group: ruvo-qa-apk
+  cancel-in-progress: false
+jobs:
+  build:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'cloud-engineer/qa-foundation' &&
+      github.event.pull_request.number == 3 &&
+      github.event.label.name == 'ruvo-qa-apk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile/black_delivery_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify quota approval and release ledger before SDK setup
+        env:
+          APPROVED: ${{ vars.RUVO_QA_BUILD_APPROVED }}
+          HIGHEST: ${{ vars.RUVO_ANDROID_HIGHEST_ISSUED }}
+          FIREBASE_JSON: ${{ secrets.RUVO_GOOGLE_SERVICES_JSON }}
+        run: |
+          set -eu
+          test "$APPROVED" = true
+          test -n "$HIGHEST"
+          test -n "$FIREBASE_JSON"
+          python ../../scripts/ruvo_version_guard.py --self-test
+          candidate=$(python ../../scripts/ruvo_version_guard.py --flavor customer --highest-issued "$HIGHEST")
+          python ../../scripts/ruvo_version_guard.py --flavor driver --highest-issued "$HIGHEST" --candidate "$candidate"
+          echo "RUVO_QA_VERSION=$candidate" >> "$GITHUB_ENV"
+          python - <<'PY'
+          import os, json
+          from pathlib import Path
+          config=json.loads(os.environ["FIREBASE_JSON"])
+          packages={c["client_info"]["android_client_info"]["package_name"] for c in config["client"]}
+          assert {"com.blackdelivery.black_delivery_app.customer","com.blackdelivery.black_delivery_app.driver"} <= packages
+          path=Path("android/app/google-services.json")
+          path.write_text(json.dumps(config))
+          path.chmod(0o600)
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned Flutter
+        run: |
+          git clone --branch 3.50.1 --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - name: Build both QA flavors (not installable over existing apps without matching signature)
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/ruvo-qa-apks"
+          for flavor in customer driver; do
+            flutter build apk --debug --no-pub --flavor "$flavor" --build-number="$RUVO_QA_VERSION" --target-platform android-arm64 --dart-define=RUVO_API_URL=https://ruvo-staging.de.deplexo.com
+            apk="build/app/outputs/flutter-apk/app-$flavor-debug.apk"
+            test -s "$apk"
+            cp "$apk" "$RUNNER_TEMP/ruvo-qa-apks/$flavor-QA.apk"
+          done
+      - name: Verify packages, versions and signatures
+        run: |
+          set -eu
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          for flavor in customer driver; do
+            apk="$RUNNER_TEMP/ruvo-qa-apks/$flavor-QA.apk"
+            "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.blackdelivery.black_delivery_app.$flavor' versionCode='$RUVO_QA_VERSION'"
+            "$tools/apksigner" verify --print-certs "$apk" > "$apk.signature.txt"
+          done
+          cd "$RUNNER_TEMP/ruvo-qa-apks"
+          sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ruvo-QA-not-for-installation-${{ github.run_id }}
+          path: ${{ runner.temp }}/ruvo-qa-apks/
+          retention-days: 1
+          if-no-files-found: error
+      - name: Remove Firebase build configuration
+        if: always()
+        run: rm -f android/app/google-services.json

@@ -63,3 +63,30 @@ Existing customer row locking and unique (customer_id, request_key) protect keye
 checkout retries. CI now tests simultaneous calls using independent PostgreSQL sessions.
 Legacy unkeyed requests, schema differences, notification delivery and actual writer
 fencing still require verification. No automatic replay or promotion is authorized.
+
+## Integration preflight
+Use Hostless existing free allocation only after rechecking pricing and remaining quota.
+For the actual RUVO standby, authorize only the required repository and use the engineering
+branch, /backend working directory, Dockerfile, port 8000, HTTP /health. Disable automatic
+deployments and review apps. Do not create a second billable instance. Keep the current probe
+until the isolated TLS PostgreSQL credentials and CA trust are ready.
+DB_SSLROOTCERT may specify the provider CA file (or system trust bundle if appropriate);
+DB_SSLMODE=verify-full remains mandatory. Standby PostgreSQL sessions default to read-only;
+this is defense in depth, not a substitute for a restricted database principal.
+Use a separate test database, no customer records, no real OTP/FCM credentials.
+
+## APK build gate
+The opt-in PR label ruvo-qa-apk triggers only on PR #3 from the same engineering repository.
+Before adding it, verify remaining free Actions minutes, set repository variable
+RUVO_QA_BUILD_APPROVED=true and RUVO_ANDROID_HIGHEST_ISSUED to the verified maximum
+issued code across both apps. The existing Firebase JSON secret must include both packages.
+One job builds both flavors, verifies package/version/signature and stores artifacts for one day.
+No production signing key, publishing, installation or device changes. Generated runner debug
+signatures normally differ from existing installed apps. Do not uninstall existing apps.
+Update the external issuance ledger before another build; the workflow does not mutate it.
+The APKs target the existing staging API, not the Hostless health-only probe.
+
+## Activation limits
+Neither Hostless nor Telegram management credentials are available through the GitHub connector.
+No production branch update: the six-hour scheduled monitor cannot activate from a PR branch.
+Use a separate monitoring repository or external scheduler after quota confirmation.

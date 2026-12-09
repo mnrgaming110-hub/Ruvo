@@ -12,7 +12,7 @@ DATABASE_URL = URL.create(
     host=settings.db_host,
     port=settings.db_port,
     database=settings.db_name,
-    query={"sslmode": settings.db_sslmode},
+    query={"sslmode": settings.db_sslmode, **({"sslrootcert": settings.db_sslrootcert} if settings.db_sslrootcert else {})},
 )
 
 engine = create_engine(
@@ -23,6 +23,7 @@ engine = create_engine(
     pool_recycle=180,
     pool_timeout=15,
     connect_args={
+        **({"options": "-c default_transaction_read_only=on"} if settings.cloud_role == "standby" else {}),
         "connect_timeout": 10,
         "keepalives": 1,
         "keepalives_idle": 30,
