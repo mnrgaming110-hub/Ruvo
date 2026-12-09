@@ -421,9 +421,9 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       }
     });
     int menuPollTick = 0;
-    _menuPoll = Timer.periodic(const Duration(seconds: 15), (_) {
+    _menuPoll = Timer.periodic(const Duration(seconds: 30), (_) {
       menuPollTick++;
-      if (RuvoFirebase.canUseFirestore && menuPollTick % 4 != 0) return;
+      if (RuvoFirebase.canUseFirestore && menuPollTick % 2 != 0) return;
       if (_menuVisible && _bottomTab <= 1) unawaited(_load(silent: true));
     });
   }
@@ -5133,9 +5133,12 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
       if (mounted) _refresh();
     });
     int orderPollTick = 0;
-    _poll = Timer.periodic(const Duration(seconds: 2), (_) {
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
       orderPollTick++;
-      if (RuvoFirebase.canUseFirestore && orderPollTick % 5 != 0) return;
+      final active = _lastOrders?.any((order) =>
+          !const {'delivered', 'cancelled'}.contains(order['status'])) ?? true;
+      final ticks = active ? 2 : 6;
+      if (orderPollTick % ticks != 0) return;
       final lifecycle = WidgetsBinding.instance.lifecycleState;
       final foreground =
           lifecycle == null || lifecycle == AppLifecycleState.resumed;
