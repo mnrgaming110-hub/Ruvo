@@ -44,7 +44,7 @@ List<Map<String, dynamic>> _rows(Object? value) =>
     (value as List<dynamic>).cast<Map<String, dynamic>>();
 
 void _notice(BuildContext context, String message) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(message)));
 }
 
 class _DishPhoto extends StatelessWidget {
@@ -234,8 +234,7 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
     });
     if (removedCount > 0 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+        SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(
             'Cleared $removedCount cart item${removedCount == 1 ? '' : 's'} from previous rider.',
           ),
         ),
@@ -492,7 +491,13 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       );
       final items = _rows(response['items']);
       if (!mounted) return;
-      final drivers = _mergeLiveRiders(_rows(response['drivers'] ?? []));
+      final drivers = _mergeLiveRiders(
+        _rows(response['drivers'] ?? [])
+            .where(
+              (d) => !(d['name']?.toString().trim().toLowerCase().startsWith('qa ') ?? false),
+            )
+            .toList(),
+      );
       const equality = DeepCollectionEquality();
       if (silent &&
           !_failed &&
@@ -1172,8 +1177,7 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       unawaited(RuvoFirebase.logEvent('ruvo_combo_direct_order'));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+        SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(
             createdId is int
                 ? 'Ordered "${combo.name}"! Order #$createdId sent.'
                 : 'Ordered "${combo.name}"!',
@@ -1674,7 +1678,7 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
                                               MainAxisAlignment.center,
                                           children: [
                                             const Text(
-                                              '⚡ 1-TAP COMBO',
+                                              '⚡ 1-TAP COMBO', maxLines: 1, overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 fontSize: 9,
                                                 fontWeight: FontWeight.w900,
@@ -5785,6 +5789,20 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
                                                                         .muted,
                                                               ),
                                                         ),
+                                                        if (_formatOrderTime(order) case final String orderTime)
+                                                          Text(
+                                                            '? $orderTime',
+                                                            style:
+                                                                const TextStyle(
+                                                                  fontSize: 11,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  color:
+                                                                      RuvoColors
+                                                                          .muted,
+                                                                ),
+                                                          ),
                                                       ],
                                                     ),
                                                   ],
@@ -6068,6 +6086,23 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
     }
   }
 
+  String? _formatOrderTime(Map<String, dynamic> order) {
+    final raw = order['created_at'] ?? order['updated_at'] ?? order['ordered_at'];
+    if (raw is! String || raw.trim().isEmpty) return null;
+    final parsed = DateTime.tryParse(raw.trim())?.toLocal();
+    if (parsed == null) return null;
+    final hour24 = parsed.hour;
+    final period = hour24 >= 12 ? 'PM' : 'AM';
+    final hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
+    final minute = parsed.minute.toString().padLeft(2, '0');
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final monthLabel = months[parsed.month - 1];
+    return '${parsed.day} $monthLabel ? $hour12:$minute $period';
+  }
+
   Widget _customerActiveHeroCard(Map<String, dynamic> order) {
     final status = '${order['status']}';
     final statusLabel = switch (status) {
@@ -6159,6 +6194,15 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
                                       color: RuvoColors.muted,
                                     ),
                                   ),
+                                  if (_formatOrderTime(order) case final String orderTime)
+                                    Text(
+                                      '? $orderTime',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: RuvoColors.muted,
+                                      ),
+                                    ),
                                   if (driverName != null &&
                                       driverName.isNotEmpty)
                                     Text(
@@ -6426,6 +6470,15 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
+                if (_formatOrderTime(order) case final String orderTime)
+                  Text(
+                    orderTime,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: RuvoColors.muted,
+                    ),
+                  ),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 9,
