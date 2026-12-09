@@ -114,8 +114,12 @@ def coordinate(evidence, *, key="", enabled=False, free_quota_verified=False, ca
     }
 
 def main():
-    evidence = collect()
-    engineering = collect_engineering()
+    # Independent read-only checks can overlap without extra model requests.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        health_future = pool.submit(collect)
+        engineering_future = pool.submit(collect_engineering)
+        evidence = health_future.result()
+        engineering = engineering_future.result()
     report = coordinate(evidence, engineering=engineering, key=os.getenv("RUVO_AGENT_GEMINI_API_KEY", ""),
                         enabled=os.getenv("RUVO_AI_ENABLED") == "true",
                         free_quota_verified=os.getenv("RUVO_AI_FREE_QUOTA_VERIFIED") == "true")
