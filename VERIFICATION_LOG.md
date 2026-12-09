@@ -24,3 +24,5 @@ Ledger event: {"action": "finish", "evidence": {"commit": "c58c0556b82f421659d6d
 Ledger event: {"action": "finish", "evidence": {"commit": "16d092b6367c90bf6005a7ce1e4ff4ac4530c84c", "result": "success", "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48426073748"}, "owner": "next-provider-cloud-20261209", "status": "verified", "task": "P2-provider-selection", "tasks": []}
 
 Ledger event: {"action": "finish", "evidence": {"commit": "16d092b6367c90bf6005a7ce1e4ff4ac4530c84c", "result": "success", "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48426082608"}, "owner": "next-provider-cloud-20261209", "status": "verified", "task": "P4-cloud-autonomous-runner", "tasks": []}
+
+Ledger event: {"action":"claim","owner":"ruvo-sequential-20261210","tasks":["P2-automatic-repair"],"task":"","status":"","evidence":null}

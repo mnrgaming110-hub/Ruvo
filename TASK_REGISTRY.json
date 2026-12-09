@@ -47,13 +47,16 @@
       "id": "P2-automatic-repair",
       "phase": 2,
       "title": "Independently tested bounded automatic repair",
-      "status": "pending",
+      "status": "running",
       "dependencies": [
         "P2-selective-reproduction"
       ],
       "evidence": [],
       "failed_solutions": [],
-      "lock": null
+      "lock": {
+        "owner": "ruvo-sequential-20261210",
+        "solution": "bounded-ceo-provider-fallback-v1"
+      }
     },
     {
       "id": "P3-backend-baseline",
