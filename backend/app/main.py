@@ -49,6 +49,14 @@ def _feature_readiness() -> dict[str, bool]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
+    if settings.cloud_role == "standby":
+        # Standby probes must never create or migrate shared tables.
+        try:
+            yield
+        finally:
+            engine.dispose()
+        return
+
     Base.metadata.create_all(bind=engine)
     # Safe idempotent migration for offer columns on existing databases
     try:
@@ -113,6 +121,20 @@ app = FastAPI(
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
+
+
+@app.middleware("http")
+async def protect_standby(request: Request, call_next):
+    # Block business GETs too: legacy menu reads can perform repair writes.
+    if settings.cloud_role == "standby" and not (
+        request.method == "GET" and request.url.path in {"/health", "/health/db"}
+    ):
+        return JSONResponse(
+            status_code=503,
+            content={"success": False, "detail": "Standby backend; traffic not enabled."},
+            headers={"Retry-After": "30", "Cache-Control": "no-store"},
+        )
+    return await call_next(request)
 
 
 local_web_origin = (
@@ -205,7 +227,8 @@ def health():
         "success": True,
         "status": "healthy",
         "service": "RUVO API",
-        "features": _feature_readiness(),
+        "features": {} if settings.cloud_role == "standby" else _feature_readiness(),
+        "cloud_role": settings.cloud_role,
     }
 
 
