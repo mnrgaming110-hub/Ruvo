@@ -1,5 +1,4 @@
 """Bounded independent reproduction of failed checks; never execute model output."""
-from concurrent.futures import ThreadPoolExecutor
 from ruvo_engineering_evidence import CHECKS, collect_engineering
 
 def reproduce(engineering, execute=collect_engineering):
@@ -7,7 +6,7 @@ def reproduce(engineering, execute=collect_engineering):
     if not pending:
         return []
     try:
-        observed = execute()
+        observed = execute(selected=pending)
     except (OSError, RuntimeError):
         observed = {}
     return [{"check": name, "initial": engineering[name],

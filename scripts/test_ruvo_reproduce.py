@@ -11,6 +11,7 @@ class ReproductionTests(unittest.TestCase):
     def test_failed_check_reproduced_not_certified(self):
         execute = Mock(return_value={"safety_regression": "failed", "version_guard": "passed"})
         result = reproduce({"safety_regression": "failed", "version_guard": "passed"}, execute)
+        execute.assert_called_once_with(selected={"safety_regression"})
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["reproduction"], "failed")
         self.assertFalse(result[0]["repair_verified"])

@@ -29,3 +29,14 @@ class EngineeringEvidenceTests(unittest.TestCase):
             barrier.wait()
             return MagicMock(returncode=0)
         self.assertEqual(set(collect_engineering(run).values()), {"passed"})
+
+    def test_only_selected_checks_execute(self):
+        run = MagicMock(return_value=MagicMock(returncode=0))
+        self.assertEqual(collect_engineering(run, selected={"version_guard"}), {"version_guard": "passed"})
+        run.assert_called_once()
+        self.assertIn("scripts/ruvo_version_guard.py", run.call_args.args[0])
+        run.reset_mock()
+        self.assertEqual(collect_engineering(run, selected=set()), {})
+        with self.assertRaises(ValueError):
+            collect_engineering(run, selected={"unknown"})
+        run.assert_not_called()
