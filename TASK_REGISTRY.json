@@ -184,16 +184,19 @@
       "id": "P2-provider-selection",
       "phase": 2,
       "title": "Automatic free AI provider selection with persistent quota and cooldown",
-      "status": "running",
+      "status": "verified",
       "dependencies": [
         "P2-selective-reproduction"
       ],
-      "evidence": [],
+      "evidence": [
+        {
+          "commit": "16d092b6367c90bf6005a7ce1e4ff4ac4530c84c",
+          "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48426073748",
+          "result": "success"
+        }
+      ],
       "failed_solutions": [],
-      "lock": {
-        "owner": "next-provider-cloud-20261209",
-        "solution": "provider-quota-cloud-runner-v1"
-      }
+      "lock": null
     },
     {
       "id": "P4-cloud-autonomous-runner",
