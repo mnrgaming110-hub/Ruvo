@@ -78,6 +78,7 @@ flutter:
     - assets/ruvo_order_hero.jpg
     - assets/ruvo_rider_hero.jpg
     - assets/ArchivoBlack-OFL.txt
+    - assets/fonts/OFL.txt
   fonts:
     - family: Plus Jakarta Sans
       fonts:
