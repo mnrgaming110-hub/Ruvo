@@ -5,7 +5,7 @@ import urllib.request
 import urllib.error
 
 BASE = "https://api.hostless.cloud/v1"
-ROUTES = ("/apps", "/apps/ruvo-test")
+ROUTES = ("/api-keys/current", "/apps", "/apps/ruvo-test")
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -25,7 +25,20 @@ def inspect(path, token, opener=None):
             json.loads(data)
             return response.status == 200, "HTTP " + str(response.status)
     except urllib.error.HTTPError as exc:
-        return False, "HTTP " + str(exc.code)
+        # Categorize the response without logging arbitrary server text.
+        reason = ""
+        try:
+            body = json.loads(exc.read(16384))
+            message = str(body.get("message", "")).lower()
+            if "missing required scope" in message:
+                reason = " (missing scope)"
+            elif "project" in message:
+                reason = " (project access)"
+            elif "expired" in message or "revoked" in message:
+                reason = " (expired or revoked credential)"
+        except (ValueError, AttributeError, OSError):
+            pass
+        return False, "HTTP " + str(exc.code) + reason
     except (OSError, ValueError):
         return False, "response unverified"
 
