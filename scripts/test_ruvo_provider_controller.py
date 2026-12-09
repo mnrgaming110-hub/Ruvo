@@ -25,10 +25,22 @@ class FakeResponse:
         return json.dumps(self.payload).encode("utf-8")
 
 
+PROVIDER_ENV_KEYS = (
+    "RUVO_AGENT_GEMINI_API_KEY", "GROQ_API_KEY", "RUVO_GEMINI_FREE_VERIFIED",
+    "RUVO_AI_FREE_QUOTA_VERIFIED", "RUVO_GROQ_FREE_VERIFIED",
+    "RUVO_LOCAL_ENABLED", "RUVO_PROVIDER_STATE_FILE",
+    "RUVO_PROVIDER_DAILY_CALLS", "RUVO_GEMINI_MODEL", "RUVO_OLLAMA_TIMEOUT",
+)
+
+
 class ProviderTests(unittest.TestCase):
 
     def setUp(self):
         controller._MEMORY_STATE.clear()
+        # Hermeticity: CI jobs (e.g. CEO qualification) export real provider
+        # env vars; never let them leak into mock-based tests.
+        saved = {k: os.environ.pop(k) for k in PROVIDER_ENV_KEYS if k in os.environ}
+        self.addCleanup(os.environ.update, saved)
 
     def test_token_estimation(self):
         self.assertGreater(
@@ -173,6 +185,16 @@ class ProviderTests(unittest.TestCase):
             self.assertFalse(result["success"])
             self.assertEqual(result["error"], "quota state unavailable")
             request.assert_not_called()
+
+    def test_gemini_attempted_before_groq_when_configured(self):
+        with patch.object(controller, "call_gemini",
+                          return_value={"success": False, "error": "rate_limited"}) as gemini, \
+                patch.object(controller, "call_groq",
+                             return_value={"success": True, "content": "OK"}) as groq:
+            result = controller.generate("test")
+            self.assertTrue(result["success"])
+            gemini.assert_called_once()
+            groq.assert_called_once()
 
     def test_configured_providers_never_leak_secrets(self):
         env = {"RUVO_AGENT_GEMINI_API_KEY": "secret-key-value",

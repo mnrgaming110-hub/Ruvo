@@ -37,7 +37,7 @@ class RunnerTests(unittest.TestCase):
         memory = read(Path(__file__).resolve().parents[1])
         summary = runner.continuation(memory["TASK_REGISTRY.json"])
         self.assertTrue(set(summary["eligible"]).isdisjoint(summary["active"]))
-        self.assertTrue(summary["active"], "claimed batch must be active")
+        self.assertIn("P1-agent-audit", summary["verified"])
 
     def test_notify_only_on_failure_or_digest(self):
         healthy = runner.build_report(
