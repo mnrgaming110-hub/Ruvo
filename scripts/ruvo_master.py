@@ -32,8 +32,6 @@ def run_all(offline=False):
             except ValueError:
                 ok, detail = False, "credential validation failed"
             checks[path] = {"ok": ok, "detail": detail}
-            if path == "/api-keys/current" and not ok:
-                break
         report["hostless_access"] = {"status": "passed" if len(checks) == len(ROUTES) and all(v["ok"] for v in checks.values()) else "blocked", "checks": checks}
     if not offline:
         checks = {}
@@ -55,7 +53,10 @@ def run_all(offline=False):
     })
     print(json.dumps(report, indent=2))
     print("No production, infrastructure, billing, or device mutations performed.")
-    return 0 if offline and result.wasSuccessful() and version.returncode == 0 else 1
+    audit_ok = result.wasSuccessful() and version.returncode == 0
+    if not offline:
+        audit_ok = audit_ok and report["hostless_access"]["status"] == "passed" and report["external_health"]["status"] == "passed"
+    return 0 if audit_ok else 1
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
