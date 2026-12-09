@@ -111,7 +111,47 @@ jobs:
               database.raise_for_status()
               assert database.json()["database"] == "connected"
           PY
+
+  cloud-memory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        memory: [128, 512, 1024]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: ruvo_test
+          POSTGRES_USER: ruvo_test
+          POSTGRES_PASSWORD: ruvo-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U ruvo_test -d ruvo_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DB_HOST: 127.0.0.1
+      DB_NAME: ruvo_test
+      DB_USER: ruvo_test
+      DB_PASSWORD: ruvo-ci-only
+      JWT_SECRET: ruvo-ci-jwt-secret-only-for-testing
+      OTP_SECRET: ruvo-ci-otp-secret-only-for-testing
+      TEXTBEE_API_KEY: ''
+      TEXTBEE_DEVICE_ID: ''
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Test backend in 128 MiB container
+        if: matrix.memory == 128
         timeout-minutes: 8
         env:
           DB_PORT: ${{ job.services.postgres.ports[5432] }}
@@ -140,13 +180,15 @@ jobs:
           docker stats --no-stream ruvo-memory-ci
           test "$(docker inspect --format '{{.State.Running}} {{.State.OOMKilled}}' ruvo-memory-ci)" = "true false"
       - name: Qualify 512 MiB and 1 GiB backend workloads
+        if: matrix.memory != 128
         timeout-minutes: 8
         env:
           DB_PORT: ${{ job.services.postgres.ports[5432] }}
         run: |
           set -eu
           trap 'docker logs ruvo-cloud-ci || true; docker rm -f ruvo-cloud-ci || true' EXIT
-          for memory in 512 1024; do
+          docker build -t ruvo-memory-ci .
+          for memory in ${{ matrix.memory }}; do
             docker run -d --name ruvo-cloud-ci --network host --memory "${memory}m" --memory-swap "${memory}m" --cpus 0.3 \
               -e DB_HOST -e DB_PORT -e DB_NAME -e DB_USER -e DB_PASSWORD -e JWT_SECRET -e OTP_SECRET \
               -e MEMORY_GUARD_ENABLED=true -e PORT=18080 ruvo-memory-ci
