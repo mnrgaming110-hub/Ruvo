@@ -421,9 +421,9 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       }
     });
     int menuPollTick = 0;
-    _menuPoll = Timer.periodic(const Duration(seconds: 30), (_) {
+    _menuPoll = Timer.periodic(const Duration(seconds: 15), (_) {
       menuPollTick++;
-      if (RuvoFirebase.canUseFirestore && menuPollTick % 2 != 0) return;
+      if (RuvoFirebase.canUseFirestore && menuPollTick % 4 != 0) return;
       if (_menuVisible && _bottomTab <= 1) unawaited(_load(silent: true));
     });
   }
