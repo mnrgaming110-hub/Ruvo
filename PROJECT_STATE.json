@@ -105,12 +105,14 @@
     "active": [],
     "eligible": [
       "P2-automatic-repair",
+      "P2-ledger-persistence",
+      "P2-provider-selection",
       "P3-restore-failover",
+      "P4-cloud-autonomous-runner",
       "P4-incident-alert",
       "P5-order-lifecycle",
       "P6-rider-lifecycle",
-      "P7-dashboard",
-      "P2-ledger-persistence"
+      "P7-dashboard"
     ],
     "verified": [
       "P1-agent-audit",

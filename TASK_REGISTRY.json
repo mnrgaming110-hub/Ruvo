@@ -173,6 +173,30 @@
       "evidence": [],
       "failed_solutions": [],
       "lock": null
+    },
+    {
+      "id": "P2-provider-selection",
+      "phase": 2,
+      "title": "Automatic free AI provider selection with persistent quota and cooldown",
+      "status": "pending",
+      "dependencies": [
+        "P2-selective-reproduction"
+      ],
+      "evidence": [],
+      "failed_solutions": [],
+      "lock": null
+    },
+    {
+      "id": "P4-cloud-autonomous-runner",
+      "phase": 4,
+      "title": "Card-free cloud autonomous runner with Telegram summary",
+      "status": "pending",
+      "dependencies": [
+        "P3-backend-baseline"
+      ],
+      "evidence": [],
+      "failed_solutions": [],
+      "lock": null
     }
   ]
 }
