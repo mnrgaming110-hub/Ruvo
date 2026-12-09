@@ -6,3 +6,5 @@ Baseline `2a78fb809fddb4e44a9a26ed1b1204a0d659494b` (PR #3). Existing runs inspe
 - [RUVO checks #51](https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48392883612): Flutter analysis/tests, backend regression, PostgreSQL connectivity, 128/512/1024 MiB workload jobs passed.
 
 These results do not establish live delivery, restore/failover, automatic repair, live alerts, dashboard operation or release approval. Registry reconciliation is limited to inspected evidence; unlisted work is not presumed complete.
+
+Implementation candidate includes ledger transaction, fast-forward-only publication and six-agent read integration; independent verification pending.

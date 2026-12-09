@@ -89,6 +89,68 @@ def reopen(registry, key, evidence):
                 index[k]["status"] = "pending"
         changed |= downstream
 
+
+def continuation(registry):
+    index = validate(registry)
+    active = [k for k,t in index.items() if t["lock"]]
+    ready = eligible(registry) if not active else []
+    return {"active": active, "eligible": ready,
+            "verified": [k for k,t in index.items() if t["status"] == "verified"],
+            "blocked": [k for k,t in index.items() if t["status"] in {"failed","blocked"}]}
+
+def update_ledger(data, action, owner, *, ids=(), solution="", key="", status="", evidence=None):
+    """Update all mutable ledgers in memory; publish as ONE non-force commit."""
+    from copy import deepcopy
+    data = deepcopy(data)
+    registry = data["TASK_REGISTRY.json"]
+    if action == "claim":
+        claim(registry, ids, owner, solution)
+    elif action == "finish":
+        finish(registry, key, owner, status, evidence)
+        if status == "failed":
+            data["ERROR_HISTORY.json"]["failed_solutions"].append(
+                {"task": key, "solution": validate(registry)[key]["failed_solutions"][-1]})
+    elif action == "reopen":
+        reopen(registry, key, evidence)
+    else:
+        raise ValueError("unknown ledger action")
+    summary = continuation(registry)
+    data["PROJECT_STATE.json"]["continuation"] = summary
+    data["HANDOVER.md"] = ("# RUVO continuation\n\nRead all seven canonical files at current HEAD. "
+        "No production deployment or merge.\n\nActive: " + ", ".join(summary["active"]) +
+        "\nEligible NEXT: " + ", ".join(summary["eligible"]) +
+        "\nBlocked or failed: " + ", ".join(summary["blocked"]) + "\n")
+    data["VERIFICATION_LOG.md"] += "\nLedger event: " + json.dumps(
+        {"action": action, "owner": owner, "tasks": list(ids), "task": key,
+         "status": status, "evidence": evidence}, sort_keys=True) + "\n"
+    return data
+
+def publish(root, data, expected_head):
+    """Publish ledger transaction via fast-forward-only git push. No force or retries."""
+    import subprocess
+    root = Path(root).resolve()
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=root, check=True,
+                              capture_output=True, text=True, timeout=60).stdout.strip()
+    branch = "cloud-engineer/qa-foundation"
+    if git("branch", "--show-current") != branch or git("rev-parse", "HEAD") != expected_head:
+        raise ValueError("wrong branch or stale head")
+    if git("status", "--porcelain"):
+        raise ValueError("dirty working tree")
+    remote = git("ls-remote", "--heads", "origin", "refs/heads/" + branch).split()
+    if not remote or remote[0] != expected_head:
+        raise ValueError("remote head changed")
+    mutable = ("TASK_REGISTRY.json", "PROJECT_STATE.json", "ERROR_HISTORY.json",
+               "HANDOVER.md", "VERIFICATION_LOG.md")
+    validate(data["TASK_REGISTRY.json"])
+    for name in mutable:
+        value = data[name]
+        (root / name).write_text(json.dumps(value, indent=2) + "\n" if name.endswith(".json") else value, encoding="utf-8")
+    git("add", "--", *mutable)
+    git("commit", "-m", "RUVO execution ledger transaction")
+    git("push", "origin", "HEAD:refs/heads/" + branch)
+    return git("rev-parse", "HEAD")
+
 if __name__ == "__main__":
     data = read(Path(__file__).resolve().parents[1])
     print(json.dumps({"eligible": eligible(data["TASK_REGISTRY.json"])}, indent=2))

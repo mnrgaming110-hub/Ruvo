@@ -31,3 +31,14 @@ class ExecutionControlTests(unittest.TestCase):
         self.r["tasks"][0]["dependencies"]=["b"]
         with self.assertRaises(ValueError):
             validate(self.r)
+
+    def test_transaction_updates_handover_without_mutating_input(self):
+        from ruvo_execution_control import update_ledger
+        data = {"TASK_REGISTRY.json": self.r, "PROJECT_STATE.json": {},
+                "ERROR_HISTORY.json": {"failed_solutions":[]}, "VERIFICATION_LOG.md": "", "HANDOVER.md": ""}
+        claimed = update_ledger(data,"claim","worker",ids=["b"],solution="fix")
+        self.assertIn("Active: b", claimed["HANDOVER.md"])
+        self.assertEqual(eligible(self.r), ["b","d"])
+        done = update_ledger(claimed,"finish","worker",key="b",status="verified",evidence=self.evidence)
+        self.assertIn("Eligible NEXT: c, d",done["HANDOVER.md"])
+        self.assertIn("b",done["PROJECT_STATE.json"]["continuation"]["verified"])

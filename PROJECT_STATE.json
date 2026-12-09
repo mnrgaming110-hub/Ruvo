@@ -96,5 +96,9 @@
   ],
   "phase_1_note": "Supporting qualification and scoped audit evidence recorded; phase certification gate not yet implemented.",
   "automation": "Preserve existing cadence",
-  "zero_cost": true
+  "zero_cost": true,
+  "execution_control": {
+    "status": "implementation_pending_verification",
+    "task": "P2-ledger-persistence"
+  }
 }

@@ -11,6 +11,8 @@ from ruvo_engineering_evidence import collect_engineering, review_queue
 from ruvo_parallel_plan import phase_register, tracks_for
 from ruvo_acceptance import acceptance_gaps
 from ruvo_reproduce import reproduce
+from ruvo_execution_control import read, continuation
+from pathlib import Path
 
 ROLES = {
     "cloud": "Diagnose availability and propose safe cloud reliability improvements.",
@@ -76,9 +78,11 @@ def ask(role, evidence, key, opener=None):
     except Exception:
         return {"state": "blocked", "reason": "model request not verified"}
 
-def coordinate(evidence, *, key="", enabled=False, free_quota_verified=False, caller=ask, engineering=None):
+def coordinate(evidence, *, key="", enabled=False, free_quota_verified=False, caller=ask, engineering=None, task_context=None):
     engineering = dict(engineering or {})
     agent_evidence = {"cloud": evidence, "engineering_checks": engineering}
+    if task_context is not None:
+        agent_evidence["eligible_tasks"] = task_context
     # No model calls unless explicit opt-in AND verified allocation. No retries.
     allowed = enabled and free_quota_verified and bool(key)
     agents = {}
@@ -117,17 +121,19 @@ def coordinate(evidence, *, key="", enabled=False, free_quota_verified=False, ca
     }
 
 def main():
+    memory = read(Path(__file__).resolve().parents[1])
+    task_context = continuation(memory['TASK_REGISTRY.json'])
     # Independent read-only checks can overlap without extra model requests.
     with ThreadPoolExecutor(max_workers=2) as pool:
         health_future = pool.submit(collect)
         engineering_future = pool.submit(collect_engineering)
         evidence = health_future.result()
         engineering = engineering_future.result()
-    report = coordinate(evidence, engineering=engineering, key=os.getenv("RUVO_AGENT_GEMINI_API_KEY", ""),
+    report = coordinate(evidence, engineering=engineering, task_context=task_context['eligible'], key=os.getenv("RUVO_AGENT_GEMINI_API_KEY", ""),
                         enabled=os.getenv("RUVO_AI_ENABLED") == "true",
                         free_quota_verified=os.getenv("RUVO_AI_FREE_QUOTA_VERIFIED") == "true")
     report["failure_reproduction"] = reproduce(engineering)
-    from pathlib import Path
+    report["execution_context"] = task_context
     path = Path("ruvo-ceo-report.json")
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("CEO report written. Model calls attempted:", report["model_calls_attempted"])
