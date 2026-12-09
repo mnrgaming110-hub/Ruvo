@@ -108,3 +108,31 @@ jobs:
               database.raise_for_status()
               assert database.json()["database"] == "connected"
           PY
+      - name: Test backend in 128 MiB container
+        timeout-minutes: 8
+        env:
+          DB_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          set -eu
+          docker build -t ruvo-memory-ci .
+          trap 'docker logs ruvo-memory-ci || true; docker inspect --format "{{json .State}}" ruvo-memory-ci || true; docker rm -f ruvo-memory-ci || true' EXIT
+          docker run -d --name ruvo-memory-ci --network host --memory 128m --memory-swap 128m --cpus 0.25 \
+            -e DB_HOST -e DB_PORT -e DB_NAME -e DB_USER -e DB_PASSWORD -e JWT_SECRET -e OTP_SECRET \
+            -e PORT=18080 ruvo-memory-ci
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18080/health > /dev/null; then break; fi
+            sleep 2
+          done
+          python - <<'PY'
+          import concurrent.futures
+          import json
+          import urllib.request
+          def check(i):
+              for path, key, expected in [("/health", "status", "healthy"), ("/health/db", "database", "connected")]:
+                  with urllib.request.urlopen("http://127.0.0.1:18080" + path, timeout=15) as r:
+                      assert json.load(r)[key] == expected
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              list(pool.map(check, range(30)))
+          PY
+          docker stats --no-stream ruvo-memory-ci
+          test "$(docker inspect --format '{{.State.Running}} {{.State.OOMKilled}}' ruvo-memory-ci)" = "true false"
