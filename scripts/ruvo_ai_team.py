@@ -10,6 +10,7 @@ from ruvo_incident_monitor import TARGETS, inspect
 from ruvo_engineering_evidence import collect_engineering, review_queue
 from ruvo_parallel_plan import phase_register, tracks_for
 from ruvo_acceptance import acceptance_gaps
+from ruvo_reproduce import reproduce
 
 ROLES = {
     "cloud": "Diagnose availability and propose safe cloud reliability improvements.",
@@ -125,6 +126,7 @@ def main():
     report = coordinate(evidence, engineering=engineering, key=os.getenv("RUVO_AGENT_GEMINI_API_KEY", ""),
                         enabled=os.getenv("RUVO_AI_ENABLED") == "true",
                         free_quota_verified=os.getenv("RUVO_AI_FREE_QUOTA_VERIFIED") == "true")
+    report["failure_reproduction"] = reproduce(engineering)
     from pathlib import Path
     path = Path("ruvo-ceo-report.json")
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")
