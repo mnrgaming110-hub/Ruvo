@@ -17,6 +17,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Compare PowerShell read-only authorization
+        shell: pwsh
+        env:
+          HOSTLESS_API_KEY: ${{ secrets.HOSTLESS_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:HOSTLESS_API_KEY)) {
+            Write-Host "PowerShell: credential unavailable"
+            exit 0
+          }
+          foreach ($route in @('/api-keys/current', '/apps', '/apps/ruvo-test')) {
+            try {
+              $r = Invoke-WebRequest -Uri ("https://api.hostless.cloud/v1" + $route) -Headers @{Authorization=$env:HOSTLESS_API_KEY; Accept='application/json'} -MaximumRedirection 0 -TimeoutSec 15 -SkipHttpErrorCheck -ErrorAction Stop
+              Write-Host ("PowerShell " + $route + ": HTTP " + [int]$r.StatusCode)
+            } catch {
+              Write-Host ("PowerShell " + $route + ": request unverified")
+            }
+          }
       - name: Verify scoped Hostless API access
         env:
           HOSTLESS_API_KEY: ${{ secrets.HOSTLESS_API_KEY }}
