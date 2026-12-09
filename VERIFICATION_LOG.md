@@ -8,3 +8,5 @@ Baseline `2a78fb809fddb4e44a9a26ed1b1204a0d659494b` (PR #3). Existing runs inspe
 These results do not establish live delivery, restore/failover, automatic repair, live alerts, dashboard operation or release approval. Registry reconciliation is limited to inspected evidence; unlisted work is not presumed complete.
 
 Implementation candidate includes ledger transaction, fast-forward-only publication and six-agent read integration; independent verification pending.
+
+Claimed P2-ledger-persistence at e88611ac53d652b6c278a664158ad38693f7230e; no new completion claimed.

@@ -166,13 +166,16 @@
       "id": "P2-ledger-persistence",
       "phase": 2,
       "title": "Persistent atomic execution ledger and agent context integration",
-      "status": "pending",
+      "status": "running",
       "dependencies": [
         "P2-selective-reproduction"
       ],
       "evidence": [],
       "failed_solutions": [],
-      "lock": null
+      "lock": {
+        "owner": "next-ledger-cli",
+        "solution": "cli-transaction-v1"
+      }
     }
   ]
 }

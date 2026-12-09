@@ -100,5 +100,18 @@
   "execution_control": {
     "status": "implementation_pending_verification",
     "task": "P2-ledger-persistence"
+  },
+  "continuation": {
+    "active": [
+      "P2-ledger-persistence"
+    ],
+    "eligible": [],
+    "verified": [
+      "P1-agent-audit",
+      "P2-selective-reproduction",
+      "P3-backend-baseline",
+      "P5-P6-flutter-baseline"
+    ],
+    "blocked": []
   }
 }
