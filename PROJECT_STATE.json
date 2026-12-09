@@ -98,14 +98,20 @@
   "automation": "Preserve existing cadence",
   "zero_cost": true,
   "execution_control": {
-    "status": "implementation_pending_verification",
+    "status": "cli_implemented_pending_verification",
     "task": "P2-ledger-persistence"
   },
   "continuation": {
-    "active": [
+    "active": [],
+    "eligible": [
+      "P2-automatic-repair",
+      "P3-restore-failover",
+      "P4-incident-alert",
+      "P5-order-lifecycle",
+      "P6-rider-lifecycle",
+      "P7-dashboard",
       "P2-ledger-persistence"
     ],
-    "eligible": [],
     "verified": [
       "P1-agent-audit",
       "P2-selective-reproduction",

@@ -42,3 +42,15 @@ class ExecutionControlTests(unittest.TestCase):
         done = update_ledger(claimed,"finish","worker",key="b",status="verified",evidence=self.evidence)
         self.assertIn("Eligible NEXT: c, d",done["HANDOVER.md"])
         self.assertIn("b",done["PROJECT_STATE.json"]["continuation"]["verified"])
+
+    def test_cli_claim_publishes_only_after_validation(self):
+        from unittest.mock import patch
+        from ruvo_ledger_cli import main
+        data = {"TASK_REGISTRY.json": self.r, "PROJECT_STATE.json": {},
+                "ERROR_HISTORY.json": {"failed_solutions":[]}, "VERIFICATION_LOG.md": "", "HANDOVER.md": ""}
+        with patch("ruvo_ledger_cli.read", return_value=data), patch("ruvo_ledger_cli.publish", return_value="commit") as push:
+            with self.assertRaises(ValueError):
+                main(["claim","--owner","worker","--expected-head","a"*40,"--ids","a","--solution","fix"])
+            push.assert_not_called()
+            self.assertEqual(main(["claim","--owner","worker","--expected-head","a"*40,"--ids","b","--solution","fix"]),0)
+            self.assertEqual(push.call_args.args[1]["TASK_REGISTRY.json"]["tasks"][1]["status"],"running")

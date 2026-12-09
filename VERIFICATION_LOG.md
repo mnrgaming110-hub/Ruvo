@@ -10,3 +10,5 @@ These results do not establish live delivery, restore/failover, automatic repair
 Implementation candidate includes ledger transaction, fast-forward-only publication and six-agent read integration; independent verification pending.
 
 Claimed P2-ledger-persistence at e88611ac53d652b6c278a664158ad38693f7230e; no new completion claimed.
+
+CLI implementation completed; claim released, runtime tests pending. No acceptance certification claimed.
