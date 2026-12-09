@@ -39,3 +39,27 @@ The existing active mode remains unchanged. Environment role is not a distribute
 - Thresholds and path coverage require load testing before production activation.
 - Failover policy is a pure decision helper: no routing, promotion or writer fencing is implemented.
 - Hostless must use a dedicated read-only test database credential and TLS trust roots; never copy live secrets to the probe repo.
+
+## Hostless qualification batch
+Use the verified Docker image from the engineering branch, working directory /backend,
+Dockerfile path Dockerfile, one instance, no disk, HTTP /health every 10 seconds.
+Prefer free 512 MiB or higher only after billing confirmation. Keep the probe separate
+until capacity and cost are checked; never provision overlapping paid instances.
+Use isolated PostgreSQL, not production, with verify-full TLS and standby configuration.
+No deploy is performed by CI. CI uses the same built image at 128, 512 and 1024 MiB;
+larger tests use 0.3 vCPU conservatively and 90 requests across health, DB and menus.
+These are limited synthetic workloads, not user capacity claims.
+
+## Incident monitoring
+The scheduled workflow runs every six hours on the default branch only. It probes
+Deplexo API and DB and the Hostless test API (no DB). It confirms failure three times.
+Optional dedicated RUVO_TELEGRAM_BOT_TOKEN and RUVO_TELEGRAM_CHAT_ID secrets enable
+one alert per failed run; no paid broadcasting, no production action. Repeated runs
+may repeat alerts; no cross-run incident state or recovery notices yet.
+The schedule is not active from the engineering branch. No secrets required for CI.
+
+## Transaction checks
+Existing customer row locking and unique (customer_id, request_key) protect keyed
+checkout retries. CI now tests simultaneous calls using independent PostgreSQL sessions.
+Legacy unkeyed requests, schema differences, notification delivery and actual writer
+fencing still require verification. No automatic replay or promotion is authorized.

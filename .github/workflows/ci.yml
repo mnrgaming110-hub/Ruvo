@@ -92,6 +92,7 @@ jobs:
       - name: Run complete backend regression suite
         env:
           DB_PORT: ${{ job.services.postgres.ports[5432] }}
+          RUVO_CI_POSTGRES: '1'
         run: python -m pytest -q tests
       - name: Start FastAPI and verify PostgreSQL connectivity
         env:
@@ -138,3 +139,23 @@ jobs:
           PY
           docker stats --no-stream ruvo-memory-ci
           test "$(docker inspect --format '{{.State.Running}} {{.State.OOMKilled}}' ruvo-memory-ci)" = "true false"
+      - name: Qualify 512 MiB and 1 GiB backend workloads
+        timeout-minutes: 8
+        env:
+          DB_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          set -eu
+          trap 'docker logs ruvo-cloud-ci || true; docker rm -f ruvo-cloud-ci || true' EXIT
+          for memory in 512 1024; do
+            docker run -d --name ruvo-cloud-ci --network host --memory "${memory}m" --memory-swap "${memory}m" --cpus 0.3 \
+              -e DB_HOST -e DB_PORT -e DB_NAME -e DB_USER -e DB_PASSWORD -e JWT_SECRET -e OTP_SECRET \
+              -e MEMORY_GUARD_ENABLED=true -e PORT=18080 ruvo-memory-ci
+            for i in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:18080/health >/dev/null; then break; fi
+              sleep 2
+            done
+            python ../scripts/ruvo_container_workload.py
+            docker stats --no-stream ruvo-cloud-ci
+            test "$(docker inspect --format '{{.State.Running}} {{.State.OOMKilled}}' ruvo-cloud-ci)" = "true false"
+            docker rm -f ruvo-cloud-ci
+          done

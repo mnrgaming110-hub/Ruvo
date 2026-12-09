@@ -11,10 +11,13 @@ concurrency:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Check public API and database health
-        run: python3 scripts/ruvo_health_monitor.py
+        env:
+          RUVO_TELEGRAM_BOT_TOKEN: ${{ secrets.RUVO_TELEGRAM_BOT_TOKEN }}
+          RUVO_TELEGRAM_CHAT_ID: ${{ secrets.RUVO_TELEGRAM_CHAT_ID }}
+        run: python3 scripts/ruvo_incident_monitor.py
