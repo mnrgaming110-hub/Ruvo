@@ -48,3 +48,39 @@ class TeamTests(unittest.TestCase):
         opener = MagicMock(side_effect=HTTPError("https://example.invalid", 503, "private", {}, None))
         self.assertEqual(ask("quality", {}, "test", opener), {"state": "blocked", "reason": "provider unavailable", "http_status": 503})
         opener.assert_called_once()
+
+    def test_fallback_is_bounded_and_transient_only(self):
+        primary = MagicMock(return_value={"state": "blocked", "http_status": 503})
+        fallback = MagicMock(return_value={"state": "advisory", "proposal": "test", "provider": "groq"})
+        report = coordinate({}, key="test", enabled=True, free_quota_verified=True,
+                            caller=primary, fallback=fallback)
+        self.assertEqual(primary.call_count, 6)
+        fallback.assert_called_once()
+        self.assertEqual(report["fallback_attempts"], 1)
+        self.assertEqual(report["agents_responded"], 1)
+        primary.return_value = {"state": "blocked", "http_status": 401}
+        fallback.reset_mock()
+        coordinate({}, key="test", enabled=True, free_quota_verified=True,
+                   caller=primary, fallback=fallback)
+        fallback.assert_not_called()
+
+    def test_cloud_fallback_requires_explicit_free_authorization(self):
+        from unittest.mock import patch
+        from ruvo_ai_team import cloud_fallback
+        opener = MagicMock()
+        with patch.dict("os.environ", {"GROQ_API_KEY": "test", "RUVO_GROQ_FREE_VERIFIED": "0"}):
+            self.assertIsNone(cloud_fallback("cloud", {}, opener=opener))
+        opener.assert_not_called()
+
+    def test_cloud_fallback_success_redacts_key(self):
+        import json
+        from unittest.mock import patch
+        from ruvo_ai_team import cloud_fallback
+        opener = MagicMock()
+        opener.return_value.__enter__.return_value.read.return_value = json.dumps(
+            {"choices": [{"message": {"content": "proposal test-key"}}]}).encode()
+        with patch.dict("os.environ", {"GROQ_API_KEY": "test-key", "RUVO_GROQ_FREE_VERIFIED": "1"}):
+            result = cloud_fallback("cloud", {}, opener=opener)
+        self.assertEqual(result["state"], "advisory")
+        self.assertNotIn("test-key", result["proposal"])
+        opener.assert_called_once()

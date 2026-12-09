@@ -19,6 +19,7 @@ def main():
         "acceptance_gaps_disclosed": report.get("phase_acceptance") == acceptance_gaps(),
         "six_roles": set(agents) == roles,
         "six_calls": report["model_calls_attempted"] == 6,
+        "bounded_fallback": type(report.get("fallback_attempts")) is int and report["fallback_attempts"] in (0, 1),
         "six_responses": all(a.get("state") == "advisory" and bool(a.get("proposal")) for a in agents.values()),
         "correct_commit": report["commit"] == os.getenv("GITHUB_SHA", "local"),
         "release_blocked": report["supervisor"]["release"] == "blocked",

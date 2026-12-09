@@ -25,6 +25,8 @@ jobs:
       - name: Run six bounded AI agents
         env:
           RUVO_AGENT_GEMINI_API_KEY: ${{ secrets.RUVO_AGENT_GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          RUVO_GROQ_FREE_VERIFIED: ${{ vars.RUVO_GROQ_FREE_VERIFIED }}
           RUVO_AI_ENABLED: 'true'
           RUVO_AI_FREE_QUOTA_VERIFIED: 'true'
         run: python3 scripts/ruvo_ai_team.py

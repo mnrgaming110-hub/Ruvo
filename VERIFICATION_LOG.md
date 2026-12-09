@@ -26,3 +26,5 @@ Ledger event: {"action": "finish", "evidence": {"commit": "16d092b6367c90bf6005a
 Ledger event: {"action": "finish", "evidence": {"commit": "16d092b6367c90bf6005a7ce1e4ff4ac4530c84c", "result": "success", "url": "https://github.com/mnrgaming110-hub/Ruvo/actions/runs/48426082608"}, "owner": "next-provider-cloud-20261209", "status": "verified", "task": "P4-cloud-autonomous-runner", "tasks": []}
 
 Ledger event: {"action":"claim","owner":"ruvo-sequential-20261210","tasks":["P2-automatic-repair"],"task":"","status":"","evidence":null}
+
+P2 automatic repair candidate: bounded one-request cloud-only fallback for transient CEO provider errors, explicitly free-authorized Groq only, no Ollama. Tests added; CI and live fallback unverified. Reference: https://console.groq.com/docs/api-reference and https://console.groq.com/docs/rate-limits. Full automatic repair acceptance remains open.
