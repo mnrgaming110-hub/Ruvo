@@ -2738,8 +2738,16 @@ class _BuyerDriverLocationScreenState extends State<BuyerDriverLocationScreen>
         });
       }
     });
+    var pollTick = 0;
     _poll = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (ModalRoute.of(context)?.isCurrent == true && _visible) _refresh();
+      pollTick++;
+      if (!mounted || _orderCompleted || !_visible ||
+          ModalRoute.of(context)?.isCurrent != true) return;
+      final lastFix = _lastFirestoreFixAt;
+      final fresh = lastFix != null &&
+          DateTime.now().difference(lastFix) < const Duration(seconds: 12);
+      if (fresh && pollTick % 6 != 0) return;
+      _refresh();
     });
   }
 
