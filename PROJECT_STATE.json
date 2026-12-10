@@ -126,9 +126,9 @@
     "deployment_id": "6b1a9c73ecdb3bb3868e8bd5",
     "url": "https://ruvo-test.hostless.app",
     "deployment_commit": "9f4eecc",
-    "status": "candidate_pending_database_and_release_verification",
-    "api_health": "healthy_owner_reported",
-    "database_health": "unverified",
+    "status": "backend_operational_client_cutover_pending",
+    "api_health": "healthy_owner_cli_verified",
+    "database_health": "connected_postgresql_owner_cli_verified",
     "monitoring_commits": [
       "de78176c1e183d255ec01e16f6aabda48dc2188d",
       "94b1ec6fb021dfc3635da77cfaa1bfc852707fa8"
@@ -139,14 +139,21 @@
       "no unverified traffic promotion"
     ],
     "pending": [
-      "deployment status",
-      "database connectivity and identity",
-      "OTP and authentication",
+      "database identity and data preservation",
+      "real SMS OTP and authentication",
       "session restoration",
       "Order and Rider client cutover",
       "website cutover",
       "live tracking",
       "recovery qualification"
-    ]
+    ],
+    "deployment_status": "DEPLOYMENT_SUCCESSFUL",
+    "cloud_role": "active",
+    "features": {
+      "photo_scan": true,
+      "pixabay_photos": true,
+      "email_otp": true,
+      "fcm_push": false
+    }
   }
 }
