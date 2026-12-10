@@ -155,5 +155,38 @@
       "email_otp": true,
       "fcm_push": false
     }
+  },
+  "current_primary_mission": {
+    "name": "Hostless stability and HTTP 503 prevention",
+    "status": "active",
+    "completion_gate": "Evidence-backed qualification of prevention, recovery and client cutover; historical Deplexo root cause must be established or explicitly recorded as unverifiable.",
+    "tasks": [
+      "Investigate historical Deplexo failure evidence",
+      "Qualify Memory Guardian at 1 GiB RAM and 0.5 vCPU",
+      "Bound CPU and request concurrency",
+      "Implement bounded database startup and connection recovery",
+      "Replace retired Deplexo recovery targets with verified Hostless recovery",
+      "Test controlled restart and post-recovery health",
+      "Verify idempotency and safe client retries",
+      "Run bounded isolated resource and concurrency tests",
+      "Qualify CEO incident monitoring and recovery",
+      "Complete Order, Rider and website cutover and verification"
+    ],
+    "constraints": [
+      "Zero cost",
+      "No duplicate servers",
+      "Preserve accounts and data",
+      "No unverified recovery actions",
+      "Parallel independent work",
+      "Preserve original eight phases"
+    ],
+    "known_findings": [
+      "Memory guard disabled by default",
+      "Startup create_all can fail on database outage",
+      "Recovery script still targets Deplexo",
+      "Uvicorn concurrency limit can emit 503",
+      "Database errors can emit 503"
+    ],
+    "historical_root_cause": "unverified"
   }
 }
