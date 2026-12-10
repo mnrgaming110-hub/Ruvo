@@ -9,8 +9,7 @@ from ruvo_health_monitor import probe
 from ruvo_incident_state import load, save, deliver
 
 TARGETS = (
-    ("Deplexo", "https://ruvo-staging.de.deplexo.com", True),
-    ("Hostless probe", "https://ruvo-test.hostless.app", False),
+    ("Hostless", "https://ruvo-test.hostless.app", True),
 )
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
