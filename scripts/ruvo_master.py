@@ -42,6 +42,28 @@ def run_all(offline=False):
             except Exception:
                 checks[target[0]] = {"ok": False, "detail": "unverified"}
         report["external_health"] = {"status": "passed" if all(v["ok"] for v in checks.values()) else "unverified", "checks": checks}
+    if offline:
+        report["hostless_recovery"] = {
+            "status": "skipped",
+            "reason": "offline mode"
+        }
+    else:
+        try:
+            from ruvo_hostless_recovery import classify, provider_state, recovery_gate
+            state = provider_state()
+            report["hostless_recovery"] = {
+                "health": classify(),
+                "provider_status": state.get("status"),
+                "tier": state.get("tier"),
+                "safety_gate": recovery_gate(state),
+                "mode": "read-only"
+            }
+        except Exception as exc:
+            report["hostless_recovery"] = {
+                "status": "blocked",
+                "reason": type(exc).__name__
+            }
+
     report.update({
         "billing": {"status": "blocked", "reason": "free entitlement and hard spending limit not verified"},
         "hostless_deploy": {"status": "blocked", "reason": "no authorized write access or isolated database connectivity proof"},
