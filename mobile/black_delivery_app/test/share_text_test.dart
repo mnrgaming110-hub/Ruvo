@@ -28,7 +28,7 @@ void main() {
     // Kottu/Kotthu spelling variants of one dish never appear twice.
     expect(RegExp('Chicken Kot').allMatches(text).length, lessThanOrEqualTo(1));
     expect(text, contains(
-      'https://ruvo-staging.de.deplexo.com/app/order/?driver_id=13',
+      'https://ruvo-test.hostless.app/app/order/?driver_id=13',
     ));
     expect('https://'.allMatches(text).length, 1);
     expect(text, isNot(contains('🍛')));

@@ -150,7 +150,7 @@ String buildRuvoWhatsAppMenuShareText(
   String? driverName,
   String? cutoffLabel,
   DateTime? cutoffAt,
-  String orderUrl = 'https://ruvo-staging.de.deplexo.com/app/order/',
+  String orderUrl = 'https://ruvo-test.hostless.app/app/order/',
 }) {
   final personalUrl = driverId != null
       ? Uri.parse(orderUrl).replace(queryParameters: {'driver_id': '$driverId'}).toString()

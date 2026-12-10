@@ -699,7 +699,7 @@ class _DriverCatalogScreenState extends State<DriverCatalogScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Update the backend release on Deplexo, then tap Refresh to start adding your own dishes.',
+                    'Update the backend release on Hostless, then tap Refresh to start adding your own dishes.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: RuvoColors.muted, fontSize: 13),
                   ),

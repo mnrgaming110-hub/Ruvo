@@ -1874,7 +1874,7 @@ class RegistrationApiException implements Exception {
   String toString() => message;
 }
 
-const _defaultRuvoApiUrl = 'https://ruvo-staging.de.deplexo.com';
+const _defaultRuvoApiUrl = 'https://ruvo-test.hostless.app';
 
 String ruvoPhotoUrl(String path) {
   if (kIsWeb && path.startsWith('https://')) {
