@@ -116,5 +116,37 @@
       "P4-cloud-autonomous-runner"
     ],
     "blocked": []
+  },
+  "migration": {
+    "provider": "Hostless",
+    "previous_provider": "Deplexo",
+    "previous_provider_status": "retired_owner_reported",
+    "app": "ruvo-test",
+    "project_id": "6b198a54cf3a89b8b6098df8",
+    "deployment_id": "6b1a9c73ecdb3bb3868e8bd5",
+    "url": "https://ruvo-test.hostless.app",
+    "deployment_commit": "9f4eecc",
+    "status": "candidate_pending_database_and_release_verification",
+    "api_health": "healthy_owner_reported",
+    "database_health": "unverified",
+    "monitoring_commits": [
+      "de78176c1e183d255ec01e16f6aabda48dc2188d",
+      "94b1ec6fb021dfc3635da77cfaa1bfc852707fa8"
+    ],
+    "constraints": [
+      "existing free server only",
+      "preserve accounts and data",
+      "no unverified traffic promotion"
+    ],
+    "pending": [
+      "deployment status",
+      "database connectivity and identity",
+      "OTP and authentication",
+      "session restoration",
+      "Order and Rider client cutover",
+      "website cutover",
+      "live tracking",
+      "recovery qualification"
+    ]
   }
 }
