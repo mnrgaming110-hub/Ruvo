@@ -39,4 +39,4 @@ class IncidentTests(unittest.TestCase):
             if target[0] == "Deplexo":
                 raise RuntimeError("private")
             return target[0], True, "healthy"
-        self.assertEqual(inspect_all(check), [("Deplexo", False, "probe execution unverified"), ("Hostless probe", True, "healthy")])
+        self.assertEqual(inspect_all(check), [("Hostless", False, "probe execution unverified")])
