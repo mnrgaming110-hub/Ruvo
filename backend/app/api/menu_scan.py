@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/food/driver/menu", tags=["RUVO Food"])
 DishName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
 scan_deadlines: dict[int, float] = {}
 scan_lock = Lock()
-_SCAN_CONCURRENCY = BoundedSemaphore(2)
+_SCAN_CONCURRENCY = BoundedSemaphore(1)
 _SCAN_BUDGET_SECONDS = 35.0
 _SCAN_MAX_DIMENSION = 1280
 _SCAN_JPEG_QUALITY = 80
@@ -222,9 +222,9 @@ def _strip_json_fences(text: str) -> str:
 
 def _thinking_config_for(model_name: str) -> dict | None:
     lower = model_name.lower()
-    if "gemini-3" in lower or lower.endswith("-latest"):
-        return {"thinkingLevel": "minimal"}
-    if "gemini-2.5" in lower:
+    # Use provider defaults unless the exact model supports disabling thinking.
+    # New model families and latest aliases may change supported levels.
+    if lower == "gemini-2.5-flash-lite":
         return {"thinkingBudget": 0}
     return None
 

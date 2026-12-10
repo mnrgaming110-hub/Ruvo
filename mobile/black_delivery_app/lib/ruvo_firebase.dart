@@ -147,12 +147,12 @@ class RuvoFirebase {
                         msgStatus == 'delivered' ||
                         msgStatus == 'arrived'));
             // On Android, RuvoFirebaseMessagingService already displays the
-            // native ring/alert notification for ring events; avoid posting a
-            // second overlapping local notification on top of the active ring.
+            // native ring/alert notification for ring events and data-only
+            // pushes; avoid posting a duplicate local notification.
             final skipAndroidRingAlert =
                 !kIsWeb &&
                 defaultTargetPlatform == TargetPlatform.android &&
-                isRingEvent;
+                (isRingEvent || message.notification == null);
             if (!skipAndroidRingAlert) {
               final alertId = oid != null
                   ? (msgType == 'order_issue' ? oid + 50000 : oid)
@@ -436,34 +436,22 @@ class RuvoFirebase {
         .handleError((_) {});
   }
 
-  /// Pings a rider's Firestore doc when they add/edit/toggle/delete menu dishes
-  /// so all open customer apps immediately refresh the live menu (<300ms).
+  /// Pings an existing rider's Firestore doc when they add/edit/toggle/delete
+  /// menu dishes so open customer apps immediately refresh the live menu (<300ms).
+  /// Never creates a doc with a synthetic `available` status to avoid flipping
+  /// an offline/busy/break rider online.
   static Future<void> pingMenuUpdated({
     required int driverId,
     String driverName = 'Rider',
   }) async {
-    if (!_ready) return;
+    if (!_ready || driverId <= 0) return;
     if (!await _ensureSignedIn()) return;
     final ref = FirebaseFirestore.instance
         .collection('live_riders')
         .doc('$driverId');
     try {
       await ref.update({'updated_at': FieldValue.serverTimestamp()});
-    } catch (_) {
-      final safeName = driverName.trim().isEmpty ? 'Rider' : driverName.trim();
-      final clippedName = safeName.length > 80
-          ? safeName.substring(0, 80)
-          : safeName;
-      try {
-        await ref.set({
-          'driver_id': driverId,
-          'name': clippedName,
-          'status': 'available',
-          'return_at': null,
-          'updated_at': FieldValue.serverTimestamp(),
-        });
-      } catch (_) {}
-    }
+    } catch (_) {}
   }
 
   /// Pings a rider's Firestore doc when a customer places a new order so the
@@ -570,6 +558,24 @@ class RuvoFirebase {
           .collection('live_orders')
           .doc('$orderId')
           .set(payload, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  /// Clears only `driver_lat` and `driver_lng` on an existing `live_orders/{orderId}`
+  /// document without touching `status` (prevents GPS teardown from overwriting
+  /// `delivered` or `cancelled` back to `picked_up`).
+  static Future<void> clearOrderLocation({required int orderId}) async {
+    if (!_ready || orderId <= 0) return;
+    if (!await _ensureSignedIn()) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('live_orders')
+          .doc('$orderId')
+          .update({
+            'driver_lat': null,
+            'driver_lng': null,
+            'updated_at': FieldValue.serverTimestamp(),
+          });
     } catch (_) {}
   }
 

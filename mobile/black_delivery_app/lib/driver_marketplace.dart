@@ -699,7 +699,7 @@ class _DriverCatalogScreenState extends State<DriverCatalogScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Update the backend release on Deplexo, then tap Refresh to start adding your own dishes.',
+                    'Update the backend release on Hostless, then tap Refresh to start adding your own dishes.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: RuvoColors.muted, fontSize: 13),
                   ),
@@ -2738,8 +2738,18 @@ class _BuyerDriverLocationScreenState extends State<BuyerDriverLocationScreen>
         });
       }
     });
+    var pollTick = 0;
     _poll = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (ModalRoute.of(context)?.isCurrent == true && _visible) _refresh();
+      pollTick++;
+      if (!mounted || _orderCompleted || !_visible ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      final lastFix = _lastFirestoreFixAt;
+      final fresh = lastFix != null &&
+          DateTime.now().difference(lastFix) < const Duration(seconds: 12);
+      if (fresh && pollTick % 6 != 0) return;
+      _refresh();
     });
   }
 

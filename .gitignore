@@ -15,3 +15,6 @@ node_modules/
 
 /docs/RUVO_SMS_AUTH_SOURCE.txt
 /mobile/black_delivery_app/analyze_log.txt
+.aider*
+ruvo-autonomous-report.json
+ruvo-ceo-report.json

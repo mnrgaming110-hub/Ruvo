@@ -1,0 +1,192 @@
+{
+  "schema": 1,
+  "branch": "cloud-engineer/qa-foundation",
+  "pr": 3,
+  "evidence_baseline": "2a78fb809fddb4e44a9a26ed1b1204a0d659494b",
+  "phases": [
+    {
+      "phase": 1,
+      "name": "AI engineering foundation",
+      "roles": [
+        "cloud",
+        "quality",
+        "security"
+      ],
+      "objective": "Maintain six-agent qualification and scoped audit",
+      "status": "uncertified"
+    },
+    {
+      "phase": 2,
+      "name": "Autonomous software engineering",
+      "roles": [
+        "software",
+        "quality",
+        "security"
+      ],
+      "objective": "Reproduce failures and propose independently tested repairs",
+      "status": "uncertified"
+    },
+    {
+      "phase": 3,
+      "name": "Cloud infrastructure intelligence",
+      "roles": [
+        "cloud",
+        "finance",
+        "security"
+      ],
+      "objective": "Qualify isolated database, backup, recovery and failover",
+      "status": "uncertified"
+    },
+    {
+      "phase": 4,
+      "name": "24/7 monitoring and reporting",
+      "roles": [
+        "cloud",
+        "quality",
+        "finance"
+      ],
+      "objective": "Qualify incident alerts and CEO reporting without paid scheduling",
+      "status": "uncertified"
+    },
+    {
+      "phase": 5,
+      "name": "RUVO Order app",
+      "roles": [
+        "software",
+        "quality",
+        "security"
+      ],
+      "objective": "Qualify OTP, menu, checkout and customer tracking",
+      "status": "uncertified"
+    },
+    {
+      "phase": 6,
+      "name": "RUVO Rider app",
+      "roles": [
+        "software",
+        "quality",
+        "innovation"
+      ],
+      "objective": "Qualify availability, acceptance, delivery and earnings",
+      "status": "uncertified"
+    },
+    {
+      "phase": 7,
+      "name": "CEO AI Command Center",
+      "roles": [
+        "software",
+        "innovation",
+        "finance"
+      ],
+      "objective": "Produce evidence-linked progress and prioritization reports",
+      "status": "uncertified"
+    },
+    {
+      "phase": 8,
+      "name": "Release and expansion",
+      "roles": [
+        "quality",
+        "security",
+        "finance",
+        "innovation"
+      ],
+      "objective": "Prepare release evidence and market research; no release before approval",
+      "status": "uncertified"
+    }
+  ],
+  "phase_1_note": "Supporting qualification and scoped audit evidence recorded; phase certification gate not yet implemented.",
+  "automation": "Preserve existing cadence",
+  "zero_cost": true,
+  "execution_control": {
+    "status": "cli_implemented_pending_verification",
+    "task": "P2-ledger-persistence"
+  },
+  "continuation": {
+    "active": [
+      "P2-automatic-repair"
+    ],
+    "eligible": [],
+    "verified": [
+      "P1-agent-audit",
+      "P2-selective-reproduction",
+      "P3-backend-baseline",
+      "P5-P6-flutter-baseline",
+      "P2-ledger-persistence",
+      "P2-provider-selection",
+      "P4-cloud-autonomous-runner"
+    ],
+    "blocked": []
+  },
+  "migration": {
+    "provider": "Hostless",
+    "previous_provider": "Deplexo",
+    "previous_provider_status": "retired_owner_reported",
+    "app": "ruvo-test",
+    "project_id": "6b198a54cf3a89b8b6098df8",
+    "deployment_id": "6b1a9c73ecdb3bb3868e8bd5",
+    "url": "https://ruvo-test.hostless.app",
+    "deployment_commit": "9f4eecc",
+    "status": "backend_operational_client_cutover_pending",
+    "api_health": "healthy_owner_cli_verified",
+    "database_health": "connected_postgresql_owner_cli_verified",
+    "monitoring_commits": [
+      "de78176c1e183d255ec01e16f6aabda48dc2188d",
+      "94b1ec6fb021dfc3635da77cfaa1bfc852707fa8"
+    ],
+    "constraints": [
+      "existing free server only",
+      "preserve accounts and data",
+      "no unverified traffic promotion"
+    ],
+    "pending": [
+      "database identity and data preservation",
+      "real SMS OTP and authentication",
+      "session restoration",
+      "Order and Rider client cutover",
+      "website cutover",
+      "live tracking",
+      "recovery qualification"
+    ],
+    "deployment_status": "DEPLOYMENT_SUCCESSFUL",
+    "cloud_role": "active",
+    "features": {
+      "photo_scan": true,
+      "pixabay_photos": true,
+      "email_otp": true,
+      "fcm_push": false
+    }
+  },
+  "current_primary_mission": {
+    "name": "Hostless stability and HTTP 503 prevention",
+    "status": "active",
+    "completion_gate": "Evidence-backed qualification of prevention, recovery and client cutover; historical Deplexo root cause must be established or explicitly recorded as unverifiable.",
+    "tasks": [
+      "Investigate historical Deplexo failure evidence",
+      "Qualify Memory Guardian at 1 GiB RAM and 0.5 vCPU",
+      "Bound CPU and request concurrency",
+      "Implement bounded database startup and connection recovery",
+      "Replace retired Deplexo recovery targets with verified Hostless recovery",
+      "Test controlled restart and post-recovery health",
+      "Verify idempotency and safe client retries",
+      "Run bounded isolated resource and concurrency tests",
+      "Qualify CEO incident monitoring and recovery",
+      "Complete Order, Rider and website cutover and verification"
+    ],
+    "constraints": [
+      "Zero cost",
+      "No duplicate servers",
+      "Preserve accounts and data",
+      "No unverified recovery actions",
+      "Parallel independent work",
+      "Preserve original eight phases"
+    ],
+    "known_findings": [
+      "Memory guard disabled by default",
+      "Startup create_all can fail on database outage",
+      "Recovery script still targets Deplexo",
+      "Uvicorn concurrency limit can emit 503",
+      "Database errors can emit 503"
+    ],
+    "historical_root_cause": "unverified"
+  }
+}

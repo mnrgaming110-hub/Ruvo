@@ -1,0 +1,62 @@
+name: RUVO Hostless read-only audit
+on:
+  pull_request:
+    paths:
+      - 'scripts/ruvo_master.py'
+      - 'scripts/ruvo_hostless_inspect.py'
+      - 'scripts/test_ruvo_hostless_inspect.py'
+      - '.github/workflows/ruvo-hostless-audit.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.event.pull_request.number == 3 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'cloud-engineer/qa-foundation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify scoped Hostless staging access
+        shell: pwsh
+        env:
+          HOSTLESS_API_KEY: ${{ secrets.HOSTLESS_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:HOSTLESS_API_KEY)) { throw "Credential unavailable" }
+          if ($env:HOSTLESS_API_KEY -notmatch '^hlk_\S+$') { throw "Invalid credential format" }
+          $requiredPassed = $true
+          foreach ($route in @('/api-keys/current', '/apps', '/apps/ruvo-test')) {
+            $code = 0
+            $valid = $false
+            try {
+              $r = Invoke-WebRequest -Uri ("https://api.hostless.cloud/v1" + $route) -Headers @{Authorization=$env:HOSTLESS_API_KEY; Accept='application/json'} -MaximumRedirection 0 -TimeoutSec 15 -SkipHttpErrorCheck -ErrorAction Stop
+              $code = [int]$r.StatusCode
+              if ($code -eq 200) {
+                $body = ConvertFrom-Json -InputObject $r.Content -ErrorAction Stop
+                $valid = ($null -ne $body)
+              }
+            } catch {
+              Write-Host ("Response unverified: " + $route)
+            }
+            Write-Host ("Hostless " + $route + ": HTTP " + $code + "; JSON verified: " + $valid)
+            if ($route -eq '/apps') {
+              Write-Host "Global app listing is informational only; no global access required for staging."
+            } elseif (-not $valid) {
+              $requiredPassed = $false
+            }
+          }
+          if (-not $requiredPassed) { throw "Scoped staging authorization not verified" }
+          Write-Host "Scoped staging read-only authorization passed; global access and write access are not certified."
+      - name: Verify offline safety and version guard
+        if: always()
+        run: python3 scripts/ruvo_master.py --all --staging-only --zero-cost --offline
+      - name: Verify public staging health
+        if: always()
+        run: |
+          PYTHONPATH=scripts python3 - <<'PY'
+          from ruvo_incident_monitor import inspect, TARGETS
+          results = [inspect(target) for target in TARGETS]
+          for name, ok, detail in results:
+              print(f"{name}: {'healthy' if ok else 'unverified'}")
+          raise SystemExit(0 if results and all(ok for _, ok, _ in results) else 1)
+          PY
