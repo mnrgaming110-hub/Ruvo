@@ -21,7 +21,7 @@ def probe(base, path, key, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", default="https://ruvo-staging.de.deplexo.com")
+    parser.add_argument("--base", default="https://ruvo-test.hostless.app")
     args = parser.parse_args()
     checks = [("/health", "status", "healthy"), ("/health/db", "database", "connected")]
     for attempt in range(3):
