@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     web_app_origin: str = ""
     app_origin: str = ""
     ga_measurement_id: str = ""
+    support_whatsapp: str = ""
+    support_email: str = ""
     whatsapp_pilot_driver_id: int = 0
     whatsapp_pilot_origin: str = ""
     whatsapp_pilot_cutoff: time | None = None

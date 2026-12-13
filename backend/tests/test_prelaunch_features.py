@@ -59,6 +59,15 @@ class PrelaunchGrowthFeaturesTests(unittest.TestCase):
         self.assertIn("RUVO", llms.text)
         self.assertIn("Cash on Delivery", llms.text)
 
+        privacy = self.client.get("/privacy")
+        self.assertEqual(privacy.status_code, 200)
+        self.assertIn("Privacy Policy", privacy.text)
+        self.assertIn("Cash on Delivery", privacy.text)
+
+        terms = self.client.get("/terms")
+        self.assertEqual(terms.status_code, 200)
+        self.assertIn("Terms of Service", terms.text)
+
     def test_otp_resend_is_90_seconds_and_menu_cache_headers(self) -> None:
         from app.config import settings
         from app.api.food import invalidate_menu_cache

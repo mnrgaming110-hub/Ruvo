@@ -144,6 +144,104 @@ def _analytics_beacon_script(role: str) -> str:
     )
 
 
+def _support_links_html() -> str:
+    wa_raw = (settings.support_whatsapp or os.getenv("RUVO_SUPPORT_WHATSAPP", "")).strip()
+    wa_digits = "".join(ch for ch in wa_raw if ch.isdigit())
+    email = (settings.support_email or os.getenv("RUVO_SUPPORT_EMAIL", "") or settings.smtp_from_email or "").strip()
+    links = []
+    if wa_digits:
+        links.append(
+            f'<a href="https://wa.me/{wa_digits}?text=Hi%20RUVO%20Support" target="_blank" rel="noopener">WhatsApp Support</a>'
+        )
+    if email:
+        safe_email = html_escape.escape(email, quote=True)
+        links.append(f'<a href="mailto:{safe_email}">{safe_email}</a>')
+    return " &middot; ".join(links)
+
+
+def _render_legal_page(title: str, subtitle: str, sections: list[tuple[str, str]], path: str) -> str:
+    origin = _public_origin()
+    app_origin = settings.app_base_url
+    support_html = _support_links_html()
+    support_block = f" &middot; {support_html}" if support_html else ""
+    body_sections = "".join(
+        f"<section class='card'><h2>{html_escape.escape(h)}</h2><p>{html_escape.escape(p)}</p></section>"
+        for h, p in sections
+    )
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{html_escape.escape(title)} — RUVO</title>
+  <meta name="description" content="{html_escape.escape(subtitle)}">
+  <meta name="theme-color" content="#ff6900">
+  <link rel="canonical" href="{origin}{path}">
+  <link rel="icon" type="image/png" href="{origin}/app/icons/ruvo-order-192.png">
+  <style>
+    :root{{--orange:#ff6900;--bg:#fffefc;--ink:#202124;--muted:#5f6368;--border:#f0e8e0}}
+    *{{box-sizing:border-box}}
+    body{{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}}
+    .wrap{{max-width:780px;margin:0 auto;padding:28px 20px 64px}}
+    header{{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px}}
+    .brand{{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;text-decoration:none;color:var(--ink)}}
+    .badge{{width:36px;height:36px;border-radius:10px;background:var(--orange);display:grid;place-items:center;color:#fff;font-size:18px}}
+    h1{{font-size:32px;margin:0 0 8px}}
+    .sub{{color:var(--muted);margin:0 0 24px}}
+    .card{{background:#fff;border:1px solid var(--border);border-radius:18px;padding:18px 20px;margin-bottom:14px}}
+    .card h2{{margin:0 0 6px;font-size:17px}}
+    .card p{{margin:0;color:var(--muted);font-size:14px}}
+    footer{{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);font-size:13px;color:var(--muted)}}
+    footer a{{color:var(--muted);text-decoration:none}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/"><span class="badge">&#9889;</span>RUVO</a>
+      <a href="{app_origin}/app/order/" style="color:#ff6900;font-weight:700;text-decoration:none">Order Food &rarr;</a>
+    </header>
+    <h1>{html_escape.escape(title)}</h1>
+    <p class="sub">{html_escape.escape(subtitle)}</p>
+    {body_sections}
+    <footer>
+      <a href="/">Home</a> &middot; <a href="/privacy">Privacy Policy</a> &middot; <a href="/terms">Terms of Service</a>{support_block}
+    </footer>
+  </div>
+</body>
+</html>"""
+
+
+def render_privacy_html() -> str:
+    return _render_legal_page(
+        "Privacy Policy",
+        "How RUVO collects, uses, and protects your information across RUVO Order, RUVO Rider, and the Web PWA.",
+        [
+            ("1. Information We Collect", "When you sign in to RUVO, we collect your name, phone number, and email address for OTP authentication and order coordination. When you place a delivery order, we collect your delivery address and optional GPS coordinates so your rider can reach you."),
+            ("2. Payments & Cash on Delivery", "RUVO supports Cash on Delivery (COD). We do not collect or store credit card, debit card, or banking credentials."),
+            ("3. Push Notifications & Location", "We store Firebase Cloud Messaging (FCM) and Web Push tokens solely to send real-time order alerts and delivery status updates. Rider GPS location is used only during active deliveries and availability tracking."),
+            ("4. Analytics & Security", "We record privacy-safe, non-PII product events (such as page views and menu searches) to improve app speed and reliability. Sessions use encrypted tokens and HTTPS transport."),
+            ("5. Data Deletion & Contact", "You may request deletion of your RUVO account and order history at any time by contacting RUVO Support via the link in the footer."),
+        ],
+        "/privacy",
+    )
+
+
+def render_terms_html() -> str:
+    return _render_legal_page(
+        "Terms of Service",
+        "Simple, transparent rules for customers and local riders using the RUVO food delivery platform.",
+        [
+            ("1. Platform Role", "RUVO connects local customers with independent local riders who prepare or pick up and deliver freshly cooked meals. Each rider manages their own live menu, pricing, and availability."),
+            ("2. Orders & Cash on Delivery", "Customers agree to provide an accurate delivery address and phone number and to pay the confirmed order total in cash upon delivery. Repeated fake or uncollected orders may result in account suspension."),
+            ("3. Rider Responsibilities", "Riders agree to keep dish prices, availability, and meal cutoffs accurate, fulfill accepted orders promptly, and settle weekly platform commissions cleanly."),
+            ("4. Service Availability", "RUVO strives for 24/7 uptime and fast local delivery, though menu availability and delivery times depend on active local riders in your area."),
+            ("5. Updates & Support", "We may update these terms as RUVO grows. Continued use of RUVO constitutes acceptance of the latest terms."),
+        ],
+        "/terms",
+    )
+
+
 def render_landing_html() -> str:
     origin = _public_origin()
     app_origin = settings.app_base_url
@@ -249,7 +347,7 @@ def render_landing_html() -> str:
     </section>
     <footer>
       <span>&copy; RUVO Food Delivery</span>
-      <span><a href="{order_url}">RUVO Order</a> &middot; <a href="{rider_url}">RUVO Rider</a> &middot; <a href="/sitemap.xml">Sitemap</a></span>
+      <span><a href="{order_url}">RUVO Order</a> &middot; <a href="{rider_url}">RUVO Rider</a> &middot; <a href="/privacy">Privacy</a> &middot; <a href="/terms">Terms</a> &middot; <a href="/sitemap.xml">Sitemap</a>{(" &middot; " + _support_links_html()) if _support_links_html() else ""}</span>
     </footer>
   </div>
   <script>document.querySelectorAll('[data-cta]').forEach(function(el){{el.addEventListener('click',function(){{try{{var b=new Blob([JSON.stringify({{event_name:'landing_cta_click',role:'landing',path:'/',meta:el.getAttribute('data-cta')||''}})],{{type:'application/json'}});if(navigator.sendBeacon)navigator.sendBeacon('/api/analytics/event',b);}}catch(_){{}}}});}});</script>
@@ -300,6 +398,8 @@ def build_sitemap_xml() -> str:
         (f"{origin}/", "daily", "1.0"),
         (f"{app_origin}/app/order/", "hourly", "0.9"),
         (f"{app_origin}/app/rider/", "weekly", "0.8"),
+        (f"{origin}/privacy", "monthly", "0.4"),
+        (f"{origin}/terms", "monthly", "0.4"),
     ]
     for driver_id in _list_active_driver_ids():
         urls.append((f"{app_origin}/app/order/?driver_id={driver_id}", "hourly", "0.7"))
@@ -389,6 +489,20 @@ class RuvoWebFiles(StaticFiles):
 
 def mount_ruvo_web(app: FastAPI) -> None:
     build_ver = compute_web_build_version(WEB_ROOT)
+
+    @app.get("/privacy", include_in_schema=False)
+    def privacy_page():
+        return HTMLResponse(
+            render_privacy_html(),
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    @app.get("/terms", include_in_schema=False)
+    def terms_page():
+        return HTMLResponse(
+            render_terms_html(),
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
 
     @app.get("/llms.txt", include_in_schema=False)
     def llms_txt():
