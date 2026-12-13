@@ -1,0 +1,21 @@
+name: RUVO Keep-Warm & Uptime Check
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check RUVO /health
+        run: |
+          set -euo pipefail
+          BODY=$(curl -fsS --max-time 20 https://ruvo-test.hostless.app/health)
+          echo "$BODY"
+          echo "$BODY" | grep -q '"status":"ok"'
+      - name: Warm /api/food/menu cache
+        run: |
+          curl -fsS --max-time 20 -o /dev/null -w "menu HTTP %{http_code} in %{time_total}s\n" https://ruvo-test.hostless.app/api/food/menu
