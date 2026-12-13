@@ -28,6 +28,7 @@ class PrelaunchGrowthFeaturesTests(unittest.TestCase):
         self.assertIn('property="og:image"', body)
         self.assertIn("/static/og-banner.png", body)
         self.assertIn('name="twitter:card" content="summary_large_image"', body)
+        self.assertIn('"@type":"FAQPage"', body)
         self.assertIn("/app/order/", body)
         self.assertIn("/app/rider/", body)
 
@@ -51,6 +52,45 @@ class PrelaunchGrowthFeaturesTests(unittest.TestCase):
         self.assertIn("<urlset", sitemap.text)
         self.assertIn("/app/order/", sitemap.text)
         self.assertIn("/app/rider/", sitemap.text)
+
+        llms = self.client.get("/llms.txt")
+        self.assertEqual(llms.status_code, 200)
+        self.assertIn("text/plain", llms.headers["content-type"])
+        self.assertIn("RUVO", llms.text)
+        self.assertIn("Cash on Delivery", llms.text)
+
+    def test_otp_resend_is_90_seconds_and_menu_cache_headers(self) -> None:
+        from app.config import settings
+        from app.api.food import invalidate_menu_cache
+
+        self.assertEqual(settings.otp_resend_seconds, 90)
+        mem_engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(bind=mem_engine)
+        Session = sessionmaker(bind=mem_engine)
+
+        def override_db():
+            db = Session()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        from app.api.delivery import get_db
+
+        invalidate_menu_cache()
+        app.dependency_overrides[get_db] = override_db
+        try:
+            resp = self.client.get("/api/food/menu")
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn("max-age=15", resp.headers.get("cache-control", ""))
+            self.assertIn("stale-while-revalidate=60", resp.headers.get("cache-control", ""))
+        finally:
+            app.dependency_overrides.pop(get_db, None)
+            invalidate_menu_cache()
 
     def test_analytics_event_validation_and_summary_auth(self) -> None:
         mem_engine = create_engine(

@@ -18,6 +18,8 @@ import 'ruvo_firebase.dart';
 import 'ruvo_ring.dart';
 import 'ruvo_web_push_stub.dart'
     if (dart.library.js_interop) 'ruvo_web_push.dart';
+import 'ruvo_web_session_storage_stub.dart'
+    if (dart.library.js_interop) 'ruvo_web_session_storage_web.dart';
 import 'ruvo_theme.dart';
 import 'seller_driver_access.dart';
 import 'whatsapp_guest_order_card.dart';
@@ -290,6 +292,7 @@ class _RuvoSession {
     try {
       await _storage.delete(key: _key);
     } catch (_) {}
+    if (kIsWeb) webSessionDelete(_key);
   }
 
   static Future<Map<String, dynamic>?> _readSaved() async {
@@ -297,10 +300,13 @@ class _RuvoSession {
     try {
       saved = await _storage.read(key: _key);
     } catch (_) {
-      await clearCorruptedStorage();
-      return null;
+      // Do not wipe storage on transient iOS WebKit/IndexedDB errors;
+      // fall back to localStorage mirror on Web below.
     }
-    if (saved == null) return null;
+    if ((saved == null || saved.isEmpty) && kIsWeb) {
+      saved = webSessionRead(_key);
+    }
+    if (saved == null || saved.isEmpty) return null;
     try {
       final data = jsonDecode(saved);
       if (data is Map<String, dynamic>) return data;
@@ -349,19 +355,23 @@ class _RuvoSession {
 
   Future<void> save() => _persist(_token, _refreshToken, _rotationId);
 
-  Future<void> _persist(String access, String? refresh, String? rotationId) =>
-      _storage.write(
-        key: _key,
-        value: jsonEncode({
-          'role': role.name,
-          'name': name,
-          'phone': ?phone,
-          'email': ?email,
-          'token': access,
-          'refresh_token': ?refresh,
-          'rotation_id': ?rotationId,
-        }),
-      );
+  Future<void> _persist(String access, String? refresh, String? rotationId) async {
+    final encoded = jsonEncode({
+      'role': role.name,
+      'name': name,
+      'phone': ?phone,
+      'email': ?email,
+      'token': access,
+      'refresh_token': ?refresh,
+      'rotation_id': ?rotationId,
+    });
+    if (kIsWeb) webSessionWrite(_key, encoded);
+    try {
+      await _storage.write(key: _key, value: encoded);
+    } catch (_) {
+      if (!kIsWeb) rethrow;
+    }
+  }
 
   bool _ownsStoredToken(String? storedToken) {
     if (storedToken == _token) return true;
@@ -398,7 +408,10 @@ class _RuvoSession {
     final stored = await _readSaved();
     if (stored?['token'] case final String access
         when _ownsStoredToken(access)) {
-      await _storage.delete(key: _key);
+      if (kIsWeb) webSessionDelete(_key);
+      try {
+        await _storage.delete(key: _key);
+      } catch (_) {}
     }
   }
 
@@ -2077,7 +2090,7 @@ Future<({int resendAfter, String channel})> requestEmailRegistrationCode(
   final delay = response['resend_after_seconds'];
   final channel = response['channel'];
   return (
-    resendAfter: delay is int && delay > 0 ? delay : 30,
+    resendAfter: delay is int && delay > 0 ? delay : 90,
     channel: channel is String && channel.isNotEmpty ? channel : 'email',
   );
 }
@@ -2095,7 +2108,7 @@ Future<({int resendAfter, String channel})> requestRegistrationCode(
   final delay = response['resend_after_seconds'];
   final channel = response['channel'];
   return (
-    resendAfter: delay is int && delay > 0 ? delay : 30,
+    resendAfter: delay is int && delay > 0 ? delay : 90,
     channel: channel is String && channel.isNotEmpty ? channel : 'whatsapp',
   );
 }

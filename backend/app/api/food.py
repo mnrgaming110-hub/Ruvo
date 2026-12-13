@@ -3,6 +3,7 @@ import base64
 import binascii
 import hmac
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from urllib.parse import urljoin, urlsplit
@@ -780,8 +781,23 @@ def _repair_menu_photos_once(db: Session) -> None:
         db.rollback()
 
 
+_MENU_CACHE_TTL_SECONDS = 15.0
+_MENU_CACHE: dict[int, tuple[float, dict]] = {}
+
+
+def invalidate_menu_cache() -> None:
+    """Clear the short-lived /api/food/menu response cache after mutations."""
+    _MENU_CACHE.clear()
+
+
 @router.get("/menu")
-def get_menu(db: Session = Depends(get_db)):
+def get_menu(response: Response, db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "public, max-age=15, stale-while-revalidate=60"
+    bind_key = id(db.get_bind())
+    now_mono = time.monotonic()
+    cached = _MENU_CACHE.get(bind_key)
+    if cached is not None and (now_mono - cached[0]) < _MENU_CACHE_TTL_SECONDS:
+        return cached[1]
     _repair_menu_photos_once(db)
     items = menu_items(db)
     active_seller_ids = {item["seller_id"] for item in items}
@@ -852,7 +868,9 @@ def get_menu(db: Session = Depends(get_db)):
         if item["seller_id"] not in all_granted_sellers
         or item["seller_id"] in visible_driver_sellers
     ]
-    return {"success": True, "items": visible_items, "drivers": active_drivers}
+    payload = {"success": True, "items": visible_items, "drivers": active_drivers}
+    _MENU_CACHE[bind_key] = (now_mono, payload)
+    return payload
 
 
 @router.get("/menu/{item_id}/photo")

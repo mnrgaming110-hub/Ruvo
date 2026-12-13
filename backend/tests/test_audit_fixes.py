@@ -100,12 +100,12 @@ class AuditFixesTest(unittest.TestCase):
 
     def test_canonical_offer_key_keeps_combo_and_piece_numbers(self):
         self.assertNotEqual(
-            canonical_offer_key("Combos · Combo 1 · Combo"),
-            canonical_offer_key("Combos · Combo 2 · Combo"),
+            canonical_offer_key("Combos Ãƒâ€šÃ‚Â· Combo 1 Ãƒâ€šÃ‚Â· Combo"),
+            canonical_offer_key("Combos Ãƒâ€šÃ‚Â· Combo 2 Ãƒâ€šÃ‚Â· Combo"),
         )
         self.assertNotEqual(
-            canonical_offer_key("Parotta · 2 Parotta · Single serving"),
-            canonical_offer_key("Parotta · 4 Parotta · Single serving"),
+            canonical_offer_key("Parotta Ãƒâ€šÃ‚Â· 2 Parotta Ãƒâ€šÃ‚Â· Single serving"),
+            canonical_offer_key("Parotta Ãƒâ€šÃ‚Â· 4 Parotta Ãƒâ€šÃ‚Â· Single serving"),
         )
 
     def test_scan_input_rejects_https_urls(self):
@@ -187,7 +187,7 @@ class AuditFixesTest(unittest.TestCase):
                     FoodItem(
                         id=268,
                         seller_id=14,
-                        name="Curries · Chicken Curry · Full",
+                        name="Curries Ãƒâ€šÃ‚Â· Chicken Curry Ãƒâ€šÃ‚Â· Full",
                         price=900,
                         photo="https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Sri_Lankan_Chicken_Curry.jpg/640px-Sri_Lankan_Chicken_Curry.jpg",
                         available=True,
@@ -196,7 +196,7 @@ class AuditFixesTest(unittest.TestCase):
                     FoodItem(
                         id=291,
                         seller_id=14,
-                        name="Short Eats · Samosa · Standard",
+                        name="Short Eats Ãƒâ€šÃ‚Â· Samosa Ãƒâ€šÃ‚Â· Standard",
                         price=150,
                         photo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/cb/Samosachutney.jpg/640px-Samosachutney.jpg",
                         available=True,
@@ -205,7 +205,7 @@ class AuditFixesTest(unittest.TestCase):
                     FoodItem(
                         id=292,
                         seller_id=14,
-                        name="Kottu · Chicken Kottu · Full",
+                        name="Kottu Ãƒâ€šÃ‚Â· Chicken Kottu Ãƒâ€šÃ‚Â· Full",
                         price=950,
                         photo="https://farm7.static.flickr.com/6232/6308135468_07b9a92e81_b.jpg",
                         available=True,
@@ -214,7 +214,7 @@ class AuditFixesTest(unittest.TestCase):
                     FoodItem(
                         id=270,
                         seller_id=14,
-                        name="Curries · Chicken Parts Curry · Full",
+                        name="Curries Ãƒâ€šÃ‚Â· Chicken Parts Curry Ãƒâ€šÃ‚Â· Full",
                         price=900,
                         photo="https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Sri_Lankan_Chicken_Curry.jpg/640px-Sri_Lankan_Chicken_Curry.jpg",
                         available=True,
@@ -223,7 +223,7 @@ class AuditFixesTest(unittest.TestCase):
                     FoodItem(
                         id=278,
                         seller_id=14,
-                        name="Curries · Chicken Bone Devilled · Full",
+                        name="Curries Ãƒâ€šÃ‚Â· Chicken Bone Devilled Ãƒâ€šÃ‚Â· Full",
                         price=1100,
                         photo="https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Sri_Lankan_Chicken_Curry.jpg/640px-Sri_Lankan_Chicken_Curry.jpg",
                         available=True,
@@ -232,7 +232,7 @@ class AuditFixesTest(unittest.TestCase):
                     FoodItem(
                         id=289,
                         seller_id=14,
-                        name="Pittu, Rotti & Noodles · Beef Rotti · Standard",
+                        name="Pittu, Rotti & Noodles Ãƒâ€šÃ‚Â· Beef Rotti Ãƒâ€šÃ‚Â· Standard",
                         price=450,
                         photo="https://www.mylankanfoodjournal.com/wp-content/uploads/2020/05/566E5143-9AD1-4554-B29E-581DA692318B-768x1024.jpeg",
                         available=True,
@@ -241,7 +241,7 @@ class AuditFixesTest(unittest.TestCase):
                     FoodItem(
                         id=293,
                         seller_id=14,
-                        name="Pittu, Rotti & Noodles · Egg Rotti · Standard",
+                        name="Pittu, Rotti & Noodles Ãƒâ€šÃ‚Â· Egg Rotti Ãƒâ€šÃ‚Â· Standard",
                         price=250,
                         photo="",
                         available=True,
@@ -303,7 +303,7 @@ class AuditFixesTest(unittest.TestCase):
             first = save_menu_item(
                 db,
                 MenuItemInput(
-                    name="Kottu · Chicken Kottu · Normal",
+                    name="Kottu Ãƒâ€šÃ‚Â· Chicken Kottu Ãƒâ€šÃ‚Â· Normal",
                     price=850,
                     available=True,
                     pickup_address="10 Main Rd",
@@ -314,7 +314,7 @@ class AuditFixesTest(unittest.TestCase):
             second = save_menu_item(
                 db,
                 MenuItemInput(
-                    name="Kotthu · Chicken Kotthu · Normal",
+                    name="Kotthu Ãƒâ€šÃ‚Â· Chicken Kotthu Ãƒâ€šÃ‚Â· Normal",
                     price=900,
                     available=True,
                     pickup_address="10 Main Rd",
@@ -328,7 +328,7 @@ class AuditFixesTest(unittest.TestCase):
             budget = save_menu_item(
                 db,
                 MenuItemInput(
-                    name="Kottu · Budget Chicken Kottu · Normal",
+                    name="Kottu Ãƒâ€šÃ‚Â· Budget Chicken Kottu Ãƒâ€šÃ‚Â· Normal",
                     price=550,
                     available=True,
                     pickup_address="10 Main Rd",
@@ -341,13 +341,13 @@ class AuditFixesTest(unittest.TestCase):
             # Spelling dedup: Beef Roti -> Beef Rotti and Parota -> Parotta
             roti_1 = save_menu_item(
                 db,
-                MenuItemInput(name="Pittu, Rotti & Noodles · Beef Roti · Single serving", price=300, available=True, pickup_address="10 Main Rd"),
+                MenuItemInput(name="Pittu, Rotti & Noodles Ãƒâ€šÃ‚Â· Beef Roti Ãƒâ€šÃ‚Â· Single serving", price=300, available=True, pickup_address="10 Main Rd"),
                 seller_id=50,
                 allow_missing_photo=True,
             )
             roti_2 = save_menu_item(
                 db,
-                MenuItemInput(name="Pittu, Rotti & Noodles · Beef Rotti · Single serving", price=320, available=True, pickup_address="10 Main Rd"),
+                MenuItemInput(name="Pittu, Rotti & Noodles Ãƒâ€šÃ‚Â· Beef Rotti Ãƒâ€šÃ‚Â· Single serving", price=320, available=True, pickup_address="10 Main Rd"),
                 seller_id=50,
                 allow_missing_photo=True,
             )
@@ -357,7 +357,7 @@ class AuditFixesTest(unittest.TestCase):
             db.add(
                 FoodItem(
                     seller_id=50,
-                    name="Kottu · Chicken Kottu · Normal",
+                    name="Kottu Ãƒâ€šÃ‚Â· Chicken Kottu Ãƒâ€šÃ‚Â· Normal",
                     price=990,
                     photo="/static/dishes/kotthu.webp",
                     available=True,
@@ -399,8 +399,8 @@ class AuditFixesTest(unittest.TestCase):
             db.add_all([
                 DriverCatalogGrant(driver_id=31, seller_id=21),
                 DriverCatalogGrant(driver_id=32, seller_id=22),
-                FoodItem(id=301, seller_id=21, name="Kottu · Chicken Kottu · Normal", price=800, photo="", available=True, pickup_address="12 Main Rd"),
-                FoodItem(id=302, seller_id=22, name="Kottu · Egg Kottu · Normal", price=700, photo="", available=True, pickup_address="14 Main Rd"),
+                FoodItem(id=301, seller_id=21, name="Kottu Ãƒâ€šÃ‚Â· Chicken Kottu Ãƒâ€šÃ‚Â· Normal", price=800, photo="", available=True, pickup_address="12 Main Rd"),
+                FoodItem(id=302, seller_id=22, name="Kottu Ãƒâ€šÃ‚Â· Egg Kottu Ãƒâ€šÃ‚Â· Normal", price=700, photo="", available=True, pickup_address="14 Main Rd"),
                 DriverAvailability(
                     driver_id=31,
                     status="available",
@@ -465,7 +465,7 @@ class AuditFixesTest(unittest.TestCase):
             db.add_all([
                 DriverCatalogGrant(driver_id=61, seller_id=60),
                 DriverCatalogGrant(driver_id=62, seller_id=60),
-                FoodItem(id=601, seller_id=60, name="Kottu · Chicken Kottu · Normal", price=850, photo="", available=True, pickup_address="10 Main Rd"),
+                FoodItem(id=601, seller_id=60, name="Kottu Ãƒâ€šÃ‚Â· Chicken Kottu Ãƒâ€šÃ‚Â· Normal", price=850, photo="", available=True, pickup_address="10 Main Rd"),
             ])
             db.commit()
 
@@ -710,7 +710,7 @@ class OtpRateLimitAndProxyTests(unittest.TestCase):
                     },
                 )
                 self.assertEqual(last_signup.status_code, 200, last_signup.text)
-                self.assertEqual(last_signup.json()["resend_after_seconds"], 30)
+                self.assertEqual(last_signup.json()["resend_after_seconds"], 90)
 
             # Verify latest Sign Up OTP -> issues access_token + refresh_token and persists session
             verified_signup = client.post(

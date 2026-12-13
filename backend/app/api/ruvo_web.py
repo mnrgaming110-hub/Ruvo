@@ -178,6 +178,7 @@ def render_landing_html() -> str:
   <meta name="twitter:description" content="{desc}">
   <meta name="twitter:image" content="{og_image}">
   <script type="application/ld+json">{{"@context":"https://schema.org","@type":"SoftwareApplication","name":"RUVO","applicationCategory":"FoodDeliveryApplication","operatingSystem":"Web, Android, iOS","url":"{origin}/","offers":{{"@type":"Offer","price":"0","priceCurrency":"LKR"}}}}</script>
+  <script type="application/ld+json">{{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{{"@type":"Question","name":"What is RUVO?","acceptedAnswer":{{"@type":"Answer","text":"RUVO is a local Sri Lankan food delivery platform connecting customers directly with verified local riders serving fresh Kotthu, Parotta, Fried Rice, Curries, and Short Eats."}}}},{{"@type":"Question","name":"How do I order food on RUVO?","acceptedAnswer":{{"@type":"Answer","text":"Open RUVO Order at {order_url}, browse live rider menus with real dish photos, add items to your cart, and confirm with your address or GPS pin in 15 seconds."}}}},{{"@type":"Question","name":"Does RUVO support Cash on Delivery?","acceptedAnswer":{{"@type":"Answer","text":"Yes. Every RUVO order supports Cash on Delivery (COD) with no credit or debit card required."}}}},{{"@type":"Question","name":"How do local riders join RUVO?","acceptedAnswer":{{"@type":"Answer","text":"Riders can open RUVO Rider at {rider_url}, scan or upload their menu price list, set availability, and share their personal live menu link on WhatsApp."}}}}]}}</script>
   {ga4}
   <style>
     :root{{--orange:#ff6900;--orange-dark:#ed4e00;--bg:#fffefc;--ink:#202124;--muted:#5f6368;--card:#ffffff;--border:#f0e8e0}}
@@ -270,6 +271,26 @@ def _list_active_driver_ids() -> list[int]:
             return [int(r) for r in rows]
     except Exception:
         return []
+
+
+def build_llms_txt() -> str:
+    origin = _public_origin()
+    app_origin = settings.app_base_url
+    return (
+        "# RUVO — Local Food Delivery Platform (Sri Lanka)\n\n"
+        "> RUVO connects hungry customers directly with local riders for fast Cash on Delivery meals "
+        "(Kotthu, Parotta, Fried Rice, Curries, String Hoppers, and Short Eats) with real dish photos.\n\n"
+        "## Core Links\n"
+        f"- Landing Page: {origin}/\n"
+        f"- RUVO Order (Customer Web App): {app_origin}/app/order/\n"
+        f"- RUVO Rider (Rider & Menu Web App): {app_origin}/app/rider/\n"
+        f"- XML Sitemap: {origin}/sitemap.xml\n\n"
+        "## Key Facts\n"
+        "- Payment Method: Cash on Delivery (COD), no card required.\n"
+        "- Platforms: Web PWA (Android, iOS, Desktop), Android native apps (RUVO Order & RUVO Rider).\n"
+        "- Ordering Flow: Browse live available riders -> pick dishes with real photos -> enter address/GPS -> pay cash on delivery.\n"
+        "- Rider Flow: Sign up in RUVO Rider -> scan/upload price list -> toggle Available -> share personal WhatsApp storefront link.\n"
+    )
 
 
 def build_sitemap_xml() -> str:
@@ -368,6 +389,14 @@ class RuvoWebFiles(StaticFiles):
 
 def mount_ruvo_web(app: FastAPI) -> None:
     build_ver = compute_web_build_version(WEB_ROOT)
+
+    @app.get("/llms.txt", include_in_schema=False)
+    def llms_txt():
+        return Response(
+            content=build_llms_txt(),
+            media_type="text/plain; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
 
     @app.get("/robots.txt", include_in_schema=False)
     def robots_txt():
