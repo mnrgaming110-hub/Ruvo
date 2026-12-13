@@ -36,7 +36,11 @@ def firebase_push_ready() -> bool:
     with _firebase_lock:
         if _firebase_initialized:
             return _firebase_available
-        raw_json = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+        raw_json = (
+            os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
+            or os.environ.get("FIREBASE_SERVICE_ACCOUNT_JS")
+            or ""
+        ).strip()
         cred_path = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
         if not raw_json and not cred_path:
             _firebase_initialized = True
