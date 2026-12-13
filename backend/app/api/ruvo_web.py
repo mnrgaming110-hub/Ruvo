@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import func, select
 from starlette.staticfiles import StaticFiles
 
@@ -16,6 +16,7 @@ from app.models.user import User
 from app.services.web_push import public_key
 
 WEB_ROOT = Path(__file__).resolve().parent.parent / "ruvo_web"
+STATIC_ROOT = Path(__file__).resolve().parent.parent.parent / "static"
 ROLES = {"order": "RUVO Order", "rider": "RUVO Rider"}
 NO_STORE_HEADERS = {
     "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -116,6 +117,178 @@ def _lookup_driver_preview(driver_id: int) -> tuple[str, int] | None:
         return None
 
 
+def _ga4_snippet() -> str:
+    gid = (settings.ga_measurement_id or os.getenv("RUVO_GA_MEASUREMENT_ID", "")).strip()
+    if not gid or not gid.replace("-", "").isalnum():
+        return ""
+    safe = html_escape.escape(gid, quote=True)
+    return (
+        f'<script async src="https://www.googletagmanager.com/gtag/js?id={safe}"></script>'
+        f"<script>window.dataLayer=window.dataLayer||[];function gtag(){{dataLayer.push(arguments);}}"
+        f"gtag('js',new Date());gtag('config','{safe}');</script>"
+    )
+
+
+def _analytics_beacon_script(role: str) -> str:
+    safe_role = html_escape.escape(role, quote=True)
+    return (
+        "<script>(function(){try{"
+        "var q=new URLSearchParams(location.search);"
+        "var did=parseInt(q.get('driver_id')||q.get('rider')||'',10);"
+        f"var p={{event_name:'page_view',role:'{safe_role}',path:location.pathname.slice(0,160)}};"
+        "if(did>0)p.driver_id=did;"
+        "var b=new Blob([JSON.stringify(p)],{type:'application/json'});"
+        "if(navigator.sendBeacon){navigator.sendBeacon('/api/analytics/event',b);}"
+        "else{fetch('/api/analytics/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p),keepalive:true}).catch(function(){});}"
+        "}catch(_){}})();</script>"
+    )
+
+
+def render_landing_html() -> str:
+    origin = _public_origin()
+    app_origin = settings.app_base_url
+    order_url = f"{app_origin}/app/order/"
+    rider_url = f"{app_origin}/app/rider/"
+    og_image = f"{origin}/static/og-banner.png"
+    title = "RUVO — Fresh Local Food, Delivered Fast"
+    desc = "Browse real dish photos & live local rider menus. Order in 15 seconds with Cash on Delivery."
+    ga4 = _ga4_snippet()
+    beacon = _analytics_beacon_script("landing")
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{title}</title>
+  <meta name="description" content="{desc}">
+  <meta name="theme-color" content="#ff6900">
+  <link rel="canonical" href="{origin}/">
+  <link rel="icon" type="image/png" href="{origin}/app/icons/ruvo-order-192.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="RUVO">
+  <meta property="og:url" content="{origin}/">
+  <meta property="og:title" content="{title}">
+  <meta property="og:description" content="{desc}">
+  <meta property="og:image" content="{og_image}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="RUVO fresh local food delivery">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{title}">
+  <meta name="twitter:description" content="{desc}">
+  <meta name="twitter:image" content="{og_image}">
+  <script type="application/ld+json">{{"@context":"https://schema.org","@type":"SoftwareApplication","name":"RUVO","applicationCategory":"FoodDeliveryApplication","operatingSystem":"Web, Android, iOS","url":"{origin}/","offers":{{"@type":"Offer","price":"0","priceCurrency":"LKR"}}}}</script>
+  {ga4}
+  <style>
+    :root{{--orange:#ff6900;--orange-dark:#ed4e00;--bg:#fffefc;--ink:#202124;--muted:#5f6368;--card:#ffffff;--border:#f0e8e0}}
+    *{{box-sizing:border-box}}
+    body{{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}}
+    .wrap{{max-width:1040px;margin:0 auto;padding:24px 20px 64px}}
+    header{{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:44px}}
+    .brand{{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px;text-decoration:none;color:var(--ink)}}
+    .badge{{width:40px;height:40px;border-radius:12px;background:var(--orange);display:grid;place-items:center;color:#fff;font-size:20px}}
+    .nav{{display:flex;gap:10px}}
+    .btn{{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 20px;border-radius:999px;font-weight:700;text-decoration:none;font-size:15px;transition:transform .12s ease,background .12s ease}}
+    .btn:active{{transform:scale(.98)}}
+    .btn-primary{{background:var(--orange);color:#fff}}
+    .btn-primary:hover{{background:var(--orange-dark)}}
+    .btn-outline{{border:1.5px solid var(--border);color:var(--ink);background:#fff}}
+    .hero{{display:grid;grid-template-columns:1.15fr .85fr;gap:32px;align-items:center}}
+    h1{{font-size:clamp(34px,5vw,52px);line-height:1.08;margin:0 0 16px;letter-spacing:-.02em}}
+    h1 span{{color:var(--orange)}}
+    .lead{{font-size:18px;color:var(--muted);margin:0 0 28px;max-width:520px}}
+    .actions{{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:24px}}
+    .pills{{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;color:var(--muted)}}
+    .pill{{background:#fff3e8;color:#b84700;padding:6px 12px;border-radius:999px;font-weight:600}}
+    .gallery{{display:grid;grid-template-columns:1fr 1fr;gap:14px;background:#fff3e8;padding:16px;border-radius:28px;border:1px solid #ffd4b3}}
+    .gallery img{{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:18px;display:block;background:#f5e6d8}}
+    .steps{{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:52px}}
+    .card{{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:20px}}
+    .card h3{{margin:0 0 6px;font-size:16px}}
+    .card p{{margin:0;color:var(--muted);font-size:14px}}
+    footer{{margin-top:56px;padding-top:20px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;font-size:13px;color:var(--muted)}}
+    footer a{{color:var(--muted);text-decoration:none}}
+    @media(max-width:760px){{.hero{{grid-template-columns:1fr}}.steps{{grid-template-columns:1fr}}.nav .btn-outline{{display:none}}}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/"><span class="badge">&#9889;</span>RUVO</a>
+      <nav class="nav">
+        <a class="btn btn-outline" href="{rider_url}" data-cta="nav_rider">RUVO Rider</a>
+        <a class="btn btn-primary" href="{order_url}" data-cta="nav_order">Order Food</a>
+      </nav>
+    </header>
+    <section class="hero">
+      <div>
+        <h1>Fresh Local Food, <span>Delivered Fast.</span></h1>
+        <p class="lead">Browse real dish photos and live rider menus in your town. Order Kotthu, Parotta, Fried Rice &amp; Curries in 15 seconds — pay Cash on Delivery.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="{order_url}" data-cta="hero_order">Order Food Now &rarr;</a>
+          <a class="btn btn-outline" href="{rider_url}" data-cta="hero_rider">Open Rider App</a>
+        </div>
+        <div class="pills">
+          <span class="pill">Cash on Delivery</span>
+          <span class="pill">Real Dish Photos</span>
+          <span class="pill">Live Rider Menus</span>
+        </div>
+      </div>
+      <div class="gallery">
+        <img src="/static/dishes/kotthu.webp" alt="Sri Lankan Kotthu" loading="eager">
+        <img src="/static/dishes/parotta.jpg" alt="Parotta and Curry" loading="eager">
+        <img src="/static/dishes/chicken-curry.jpg" alt="Chicken Curry" loading="lazy">
+        <img src="/static/dishes/fried-rice.jpg" alt="Fried Rice" loading="lazy">
+      </div>
+    </section>
+    <section class="steps">
+      <div class="card"><h3>1. Browse Live Menus</h3><p>See what local riders are serving right now with real dish photos and Hot Deals.</p></div>
+      <div class="card"><h3>2. Order in 15 Seconds</h3><p>Add your dishes, drop your address or GPS pin, and confirm — no card required.</p></div>
+      <div class="card"><h3>3. Fast Cash on Delivery</h3><p>Track your rider live and pay cash at your doorstep when your meal arrives hot.</p></div>
+    </section>
+    <footer>
+      <span>&copy; RUVO Food Delivery</span>
+      <span><a href="{order_url}">RUVO Order</a> &middot; <a href="{rider_url}">RUVO Rider</a> &middot; <a href="/sitemap.xml">Sitemap</a></span>
+    </footer>
+  </div>
+  <script>document.querySelectorAll('[data-cta]').forEach(function(el){{el.addEventListener('click',function(){{try{{var b=new Blob([JSON.stringify({{event_name:'landing_cta_click',role:'landing',path:'/',meta:el.getAttribute('data-cta')||''}})],{{type:'application/json'}});if(navigator.sendBeacon)navigator.sendBeacon('/api/analytics/event',b);}}catch(_){{}}}});}});</script>
+  {beacon}
+</body>
+</html>"""
+
+
+def _list_active_driver_ids() -> list[int]:
+    try:
+        with SessionLocal() as db:
+            rows = db.scalars(
+                select(User.id).where(
+                    User.role == "driver",
+                    User.is_active.is_(True),
+                    User.is_phone_verified.is_(True),
+                )
+            ).all()
+            return [int(r) for r in rows]
+    except Exception:
+        return []
+
+
+def build_sitemap_xml() -> str:
+    origin = _public_origin()
+    app_origin = settings.app_base_url
+    urls = [
+        (f"{origin}/", "daily", "1.0"),
+        (f"{app_origin}/app/order/", "hourly", "0.9"),
+        (f"{app_origin}/app/rider/", "weekly", "0.8"),
+    ]
+    for driver_id in _list_active_driver_ids():
+        urls.append((f"{app_origin}/app/order/?driver_id={driver_id}", "hourly", "0.7"))
+    items = "".join(
+        f"<url><loc>{html_escape.escape(loc)}</loc><changefreq>{freq}</changefreq><priority>{prio}</priority></url>"
+        for loc, freq, prio in urls
+    )
+    return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
+
+
 def rewrite_role_html(
     html: str,
     role: str,
@@ -149,12 +322,19 @@ def rewrite_role_html(
     og_image = f"{origin}/app/icons/ruvo-{role}-512.png"
     og_tags = (
         f'<meta property="og:type" content="website">'
+        f'<meta property="og:site_name" content="RUVO">'
         f'<meta property="og:url" content="{og_url}">'
         f'<meta property="og:title" content="{og_title}">'
         f'<meta property="og:description" content="{desc}">'
         f'<meta property="og:image" content="{og_image}">'
         f'<meta property="og:image:width" content="512">'
         f'<meta property="og:image:height" content="512">'
+        f'<meta property="og:image:alt" content="{og_title}">'
+        f'<meta name="twitter:card" content="summary">'
+        f'<meta name="twitter:title" content="{og_title}">'
+        f'<meta name="twitter:description" content="{desc}">'
+        f'<meta name="twitter:image" content="{og_image}">'
+        f"{_ga4_snippet()}"
     )
     html = html.replace("<title>RUVO</title>", f"<title>{name}</title>{og_tags}")
     html = html.replace(
@@ -168,7 +348,11 @@ def rewrite_role_html(
     html = html.replace('src="ruvo-push.js"', f'src="ruvo-push.js?v={build_ver}"')
     html = html.replace('src="flutter_bootstrap.js"', f'src="flutter_bootstrap.js?v={build_ver}"')
     if "</body>" in html:
-        html = html.replace("</body>", f"{build_auto_update_script(build_ver)}</body>", 1)
+        html = html.replace(
+            "</body>",
+            f"{build_auto_update_script(build_ver)}{_analytics_beacon_script(role)}</body>",
+            1,
+        )
     return html
 
 
@@ -184,6 +368,37 @@ class RuvoWebFiles(StaticFiles):
 
 def mount_ruvo_web(app: FastAPI) -> None:
     build_ver = compute_web_build_version(WEB_ROOT)
+
+    @app.get("/robots.txt", include_in_schema=False)
+    def robots_txt():
+        origin = _public_origin()
+        body = (
+            "User-agent: *\n"
+            "Allow: /\n"
+            "Disallow: /api/\n"
+            "Disallow: /health\n"
+            f"Sitemap: {origin}/sitemap.xml\n"
+        )
+        return Response(content=body, media_type="text/plain; charset=utf-8")
+
+    @app.get("/sitemap.xml", include_in_schema=False)
+    def sitemap_xml():
+        return Response(
+            content=build_sitemap_xml(),
+            media_type="application/xml; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+
+    @app.get("/static/og-banner.png", include_in_schema=False)
+    def og_banner_png():
+        banner = STATIC_ROOT / "og-banner.png"
+        if not banner.is_file():
+            raise HTTPException(404)
+        return FileResponse(
+            banner,
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     @app.get("/api/app/version", include_in_schema=False)
     def native_app_version():

@@ -21,6 +21,7 @@ import 'ruvo_web_push_stub.dart'
 import 'ruvo_theme.dart';
 import 'seller_driver_access.dart';
 import 'whatsapp_guest_order_card.dart';
+import 'widgets/ruvo_onboarding_checklist.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -2858,6 +2859,8 @@ class _DriverDashboardState extends State<DriverDashboard>
 
   int _tabIndex = 0;
   final Set<int> _visitedTabs = {0};
+  bool _onboardingDismissed = false;
+  bool _sharedMenuStepDone = false;
 
   Timer? _orderPoll;
   bool _loadingOrders = false;
@@ -3933,6 +3936,41 @@ class _DriverDashboardState extends State<DriverDashboard>
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
+          if (!_onboardingDismissed &&
+              _hasLoadedOrders &&
+              _liveOrders.isEmpty &&
+              _guestOrders.isEmpty)
+            RuvoOnboardingChecklistCard(
+              onDismiss: () => setState(() => _onboardingDismissed = true),
+              steps: [
+                RuvoOnboardingStep(
+                  title: 'Go Available for orders',
+                  subtitle: 'Customers only see available riders',
+                  completed: availability.status == DriverStatus.available,
+                  onTap: () => availability.setAvailable(),
+                ),
+                RuvoOnboardingStep(
+                  title: 'Add or scan your menu',
+                  subtitle: 'Snap a price list photo or add dishes',
+                  completed: _visitedTabs.contains(1),
+                  onTap: () => setState(() {
+                    _tabIndex = 1;
+                    _visitedTabs.add(1);
+                  }),
+                ),
+                RuvoOnboardingStep(
+                  title: 'Share your live menu on WhatsApp',
+                  subtitle: 'Get your first orders in 2 minutes',
+                  completed: _sharedMenuStepDone,
+                  onTap: () => setState(() {
+                    _sharedMenuStepDone = true;
+                    _tabIndex = 1;
+                    _visitedTabs.add(1);
+                  }),
+                ),
+              ],
+            ),
+
           if (orderedActive.isNotEmpty)
             RiderMultiStopRouteCard(
               orderedStops: orderedActive,

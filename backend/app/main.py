@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.staticfiles import StaticFiles
@@ -14,6 +14,7 @@ from app.config import settings
 from app.database import engine, Base
 
 from app.models import User, OTPVerification
+from app.api.analytics import router as analytics_router
 from app.api.auth import router as auth_router
 from app.api.availability import router as availability_router
 from app.api.core_status import router as core_status_router
@@ -21,7 +22,7 @@ from app.api.delivery import router as delivery_router
 from app.api.devices import router as devices_router
 from app.api.food import router as food_router
 from app.api.menu_scan import router as menu_scan_router
-from app.api.ruvo_web import mount_ruvo_web
+from app.api.ruvo_web import mount_ruvo_web, render_landing_html
 from app.services.fcm_push import firebase_push_ready
 from app.services.usage_limits import UsageLimitError
 
@@ -161,6 +162,7 @@ def handle_unexpected_error(request: Request, exc: Exception):
         content={"success": False, "detail": "Server error. Please try again shortly."},
     )
 
+app.include_router(analytics_router)
 app.include_router(auth_router)
 app.include_router(availability_router)
 app.include_router(delivery_router)
@@ -189,8 +191,13 @@ if settings.app_env == "development":
 
 
 @app.get("/")
-def root():
-
+def root(request: Request):
+    accept = (request.headers.get("accept") or "").lower()
+    if "text/html" in accept and "application/json" not in accept.split(",")[0]:
+        return HTMLResponse(
+            render_landing_html(),
+            headers={"Cache-Control": "public, max-age=300"},
+        )
     return {
         "success": True,
         "application": "RUVO",

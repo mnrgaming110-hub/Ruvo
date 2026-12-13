@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_debug: bool = True
     web_app_origin: str = ""
+    app_origin: str = ""
+    ga_measurement_id: str = ""
     whatsapp_pilot_driver_id: int = 0
     whatsapp_pilot_origin: str = ""
     whatsapp_pilot_cutoff: time | None = None
@@ -91,6 +93,10 @@ class Settings(BaseSettings):
     @property
     def public_base_url(self) -> str:
         return (self.web_app_origin or DEFAULT_PUBLIC_BASE_URL).rstrip("/")
+
+    @property
+    def app_base_url(self) -> str:
+        return (self.app_origin or self.public_base_url).rstrip("/")
 
     @model_validator(mode="after")
     def require_deployment_secrets(self) -> "Settings":
