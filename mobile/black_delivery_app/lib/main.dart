@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'food_marketplace.dart';
 import 'driver_marketplace.dart';
 import 'marketplace_device.dart';
+import 'ruvo_config.dart';
 import 'ruvo_firebase.dart';
 import 'ruvo_ring.dart';
 import 'ruvo_web_push_stub.dart'
@@ -645,7 +646,7 @@ class _SessionHomeState extends State<_SessionHome>
     } on Exception {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('RUVO could not sign out. Try again.')),
+          const SnackBar(behavior: SnackBarBehavior.floating, duration: Duration(seconds: 2), content: Text('RUVO could not sign out. Try again.')),
         );
       }
     }
@@ -695,9 +696,9 @@ class _SessionHomeState extends State<_SessionHome>
           ? 'In Safari, use Share → Add to Home Screen, then open RUVO there.'
           : detail.contains('NOT_READY')
           ? 'Alerts are still getting ready. Try again in a moment.'
-          : 'Could not update alerts. Check your browser notification settings.';
+          : 'Notifications are blocked in browser settings—tap the site lock icon to allow alerts.';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
+        SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(message)),
       );
     } finally {
       if (mounted) setState(() => _updatingWebPush = false);
@@ -1874,7 +1875,7 @@ class RegistrationApiException implements Exception {
   String toString() => message;
 }
 
-const _defaultRuvoApiUrl = 'https://ruvo-staging.de.deplexo.com';
+const _defaultRuvoApiUrl = kRuvoDefaultApiBaseUrl;
 
 String ruvoPhotoUrl(String path) {
   if (kIsWeb && path.startsWith('https://')) {
@@ -1895,7 +1896,9 @@ Uri ruvoUri(String path) {
       path.startsWith('data:')) {
     return Uri.parse(path);
   }
-  const configuredUrl = String.fromEnvironment('RUVO_API_URL');
+  const apiBaseUrl = String.fromEnvironment('API_BASE_URL');
+  const legacyApiUrl = String.fromEnvironment('RUVO_API_URL');
+  final configuredUrl = apiBaseUrl.isNotEmpty ? apiBaseUrl : legacyApiUrl;
   final localWeb =
       kIsWeb && (Uri.base.host == 'localhost' || Uri.base.host == '127.0.0.1');
   final baseUrl = kIsWeb && Uri.base.path.startsWith('/app/')
@@ -2254,7 +2257,7 @@ class _DeliveryFormState extends State<DeliveryForm> {
     if (payload['pickup_latitude'] == null ||
         payload['destination_latitude'] == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Set a pickup and destination pin.')),
+        const SnackBar(behavior: SnackBarBehavior.floating, duration: Duration(seconds: 2), content: Text('Set a pickup and destination pin.')),
       );
       return;
     }
@@ -2270,7 +2273,7 @@ class _DeliveryFormState extends State<DeliveryForm> {
     } on RegistrationApiException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+            .showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(error.message)));
       }
     } finally {
       if (mounted) setState(() => submitting = false);
@@ -2425,8 +2428,7 @@ class _RegistrationCodeScreenState extends State<RegistrationCodeScreen> {
       } catch (_) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('RUVO could not save your sign-in on this device.'),
+            const SnackBar(behavior: SnackBarBehavior.floating, duration: Duration(seconds: 2), content: Text('RUVO could not save your sign-in on this device.'),
             ),
           );
         }
@@ -2466,8 +2468,7 @@ class _RegistrationCodeScreenState extends State<RegistrationCodeScreen> {
       _ => 'SMS',
     };
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('New code sent via $label. Use the latest code.'),
+      SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text('New code sent via $label. Use the latest code.'),
       ),
     );
   });
@@ -2900,7 +2901,7 @@ class _DriverDashboardState extends State<DriverDashboard>
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString())),
+          SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(error.toString())),
         );
       }
     } finally {
@@ -3033,8 +3034,7 @@ class _DriverDashboardState extends State<DriverDashboard>
               .toList();
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
+          SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(
               deleteAll
                   ? 'Deleted all delivered orders.'
                   : count == 1
@@ -3048,7 +3048,7 @@ class _DriverDashboardState extends State<DriverDashboard>
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not delete orders. $error')),
+          SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text('Could not delete orders. $error')),
         );
       }
     } finally {
@@ -3298,8 +3298,7 @@ class _DriverDashboardState extends State<DriverDashboard>
       unawaited(_fetchDashboardOrders(includeHistory: true, force: true));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
+          SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(
               error is RegistrationApiException
                   ? error.message
                   : 'Could not update delivery. Please try again.',
@@ -3385,8 +3384,7 @@ class _DriverDashboardState extends State<DriverDashboard>
           });
         }
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
+          SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(
               status == 'start_delivery'
                   ? 'Accepted $succeeded of ${ids.length} new orders.'
                   : 'Marked $succeeded of ${ids.length} orders delivered.',
@@ -3447,13 +3445,12 @@ class _DriverDashboardState extends State<DriverDashboard>
             (cancelOrder
                 ? 'Order #$id cancelled & customer notified.'
                 : 'Order #$id updated & customer notified.');
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(msg)));
       }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
+          SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(
               error is RegistrationApiException
                   ? error.message
                   : 'Could not update order. Please try again.',
@@ -5121,8 +5118,7 @@ class _RuvoRiderOrderCard extends StatelessWidget {
                           }
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Could not open Google Maps.'),
+                              const SnackBar(behavior: SnackBarBehavior.floating, duration: Duration(seconds: 2), content: Text('Could not open Google Maps.'),
                               ),
                             );
                           }
@@ -5396,8 +5392,7 @@ class _DriverFoodOrdersState extends State<DriverFoodOrders> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
+          SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(
               error is RegistrationApiException
                   ? error.message
                   : 'Could not update delivery. Please try again.',
@@ -5573,7 +5568,7 @@ class AvailabilityScreen extends StatelessWidget {
 
     if (!until.isAfter(DateTime.now())) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Choose a future return time.')),
+        const SnackBar(behavior: SnackBarBehavior.floating, duration: Duration(seconds: 2), content: Text('Choose a future return time.')),
       );
       return;
     }

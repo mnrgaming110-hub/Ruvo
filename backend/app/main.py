@@ -203,7 +203,7 @@ def health():
 
     return {
         "success": True,
-        "status": "healthy",
+        "status": "ok",
         "service": "RUVO API",
         "features": _feature_readiness(),
     }

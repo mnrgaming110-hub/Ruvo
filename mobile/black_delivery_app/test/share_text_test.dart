@@ -1,4 +1,5 @@
 import 'package:black_delivery_app/marketplace_device.dart';
+import 'package:black_delivery_app/ruvo_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> _item(String name, int price, String category) => {
@@ -28,7 +29,7 @@ void main() {
     // Kottu/Kotthu spelling variants of one dish never appear twice.
     expect(RegExp('Chicken Kot').allMatches(text).length, lessThanOrEqualTo(1));
     expect(text, contains(
-      'https://ruvo-staging.de.deplexo.com/app/order/?driver_id=13',
+      '$kRuvoDefaultOrderUrl?driver_id=13',
     ));
     expect('https://'.allMatches(text).length, 1);
     expect(text, isNot(contains('🍛')));

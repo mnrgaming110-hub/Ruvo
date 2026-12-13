@@ -5,6 +5,9 @@ from pydantic import PositiveInt, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+DEFAULT_PUBLIC_BASE_URL = "https://ruvo-test.hostless.app"
+
+
 class Settings(BaseSettings):
     app_name: str = "RUVO"
     app_env: str = "development"
@@ -15,11 +18,12 @@ class Settings(BaseSettings):
     whatsapp_pilot_cutoff: time | None = None
     whatsapp_pilot_pickup_stops: tuple[str, ...] = ()
 
+    database_url: str = ""
     db_host: str = "localhost"
     db_port: int = 5432
     db_name: str = "black_delivery"
     db_user: str = "postgres"
-    db_password: str
+    db_password: str = ""
     db_sslmode: Literal["disable", "allow", "prefer", "require", "verify-ca", "verify-full"] = "prefer"
 
     jwt_secret: str
@@ -84,12 +88,17 @@ class Settings(BaseSettings):
         extra="ignore"
     )
 
+    @property
+    def public_base_url(self) -> str:
+        return (self.web_app_origin or DEFAULT_PUBLIC_BASE_URL).rstrip("/")
+
     @model_validator(mode="after")
     def require_deployment_secrets(self) -> "Settings":
-        if self.app_env in {"staging", "production"} and (
-            not self.jwt_secret.strip() or not self.otp_secret.strip()
-        ):
-            raise ValueError("JWT_SECRET and OTP_SECRET must be set for staging or production.")
+        if self.app_env in {"staging", "production"}:
+            if not self.jwt_secret.strip() or not self.otp_secret.strip():
+                raise ValueError("JWT_SECRET and OTP_SECRET must be set for staging or production.")
+            if not self.database_url.strip() and not self.db_password.strip():
+                raise ValueError("DATABASE_URL or DB_PASSWORD must be set for staging or production.")
         return self
 
 

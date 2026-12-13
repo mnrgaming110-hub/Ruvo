@@ -40,11 +40,34 @@
       throw new Error('NOT_READY');
     }
 
+    if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+      throw new Error('PERMISSION_DENIED');
+    }
+
+    const existing = await registration.pushManager.getSubscription();
+    if (existing) {
+      return encode(existing);
+    }
+
     // Call subscribe directly from the tap. Safari requires user activation.
-    return encode(await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey,
-    }));
+    try {
+      return encode(await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey,
+      }));
+    } catch (err) {
+      if (err && err.name === 'InvalidStateError') {
+        const stale = await registration.pushManager.getSubscription();
+        if (stale) {
+          await stale.unsubscribe();
+        }
+        return encode(await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey,
+        }));
+      }
+      throw err;
+    }
   };
 
   const currentSubscription = async () => {

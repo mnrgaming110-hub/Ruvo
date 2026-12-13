@@ -262,7 +262,7 @@ def pickup_group(item: FoodItem) -> str:
 
 
 def preview_dinner(seller_name: str, name: str) -> dict:
-    parts = name.split(" · ")
+    parts = name.split(" Â· ")
     if len(parts) != 3 or any(not part.strip() for part in parts):
         return {}
     category, dish, portion = parts
@@ -305,7 +305,7 @@ async def proxy_food_photo(url: str = Query(..., min_length=12, max_length=2048)
         raise HTTPException(status_code=400, detail="Untrusted photo URL")
 
     headers = {
-        "User-Agent": "RUVO-PhotoProxy/1.0 (+https://ruvo-staging.de.deplexo.com)",
+        "User-Agent": f"RUVO-PhotoProxy/1.0 (+{settings.public_base_url})",
         "Accept": "image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.5",
     }
     sem = _get_photo_proxy_sem()
@@ -582,11 +582,15 @@ def menu_items(
 
 
 def order_response(order: FoodOrder, *, include_address: bool = True) -> dict:
+    created = getattr(order, "created_at", None)
+    updated = getattr(order, "updated_at", None)
     return {
         "id": order.id,
         "driver_id": order.driver_id,
         "total": sum(line.quantity * line.price for line in order.lines),
         "status": order.status,
+        "created_at": created.isoformat() if created is not None else None,
+        "updated_at": updated.isoformat() if updated is not None else None,
         **({"address": order.address} if include_address else {}),
         "items": [
             {"id": line.item_id, "name": line.name, "price": line.price, "quantity": line.quantity}
@@ -690,15 +694,15 @@ def _repair_menu_photos_once(db: Session) -> None:
             # Clean old junk announcement/header rows
             if it.price < 50 and (
                 "place your orders" in lower_name
-                or lower_name.endswith("· curries · single serving")
+                or lower_name.endswith("Â· curries Â· single serving")
             ):
                 it.available = False
                 db.add(DeletedFoodItem(item_id=it.id))
                 changed = True
                 continue
             # Clean miscategorized/numbered rider-imported items (idempotent)
-            if it.seller_id != 1 and " · " in it.name:
-                parts = [p.strip() for p in it.name.split(" · ")]
+            if it.seller_id != 1 and " Â· " in it.name:
+                parts = [p.strip() for p in it.name.split(" Â· ")]
                 if len(parts) == 3:
                     cat, dish, portion = parts
                     # Strip leading list numbers like "11. Pittu" -> "Pittu"
@@ -732,7 +736,7 @@ def _repair_menu_photos_once(db: Session) -> None:
                     # Fix Babath Curry Large -> Full
                     if "babath" in dish_l and portion_l == "large":
                         portion = "Full"
-                    new_name = f"{cat} · {dish} · {portion}"
+                    new_name = f"{cat} Â· {dish} Â· {portion}"
                     if new_name != it.name:
                         it.name = new_name
                         lower_name = it.name.lower()
@@ -750,7 +754,7 @@ def _repair_menu_photos_once(db: Session) -> None:
                 and "mylankanfoodjournal.com" in (cur_photo or "").lower()
             )
             if (not cur_photo or is_unreliable_photo_url(cur_photo) or mismatched_rotti_db):
-                parts = [p.strip() for p in it.name.split(" · ") if p.strip()]
+                parts = [p.strip() for p in it.name.split(" Â· ") if p.strip()]
                 cat = normalize_category_name(parts[0]) if len(parts) >= 2 else infer_category(it.name)
                 dish = parts[1] if len(parts) >= 2 else it.name
                 healed = match_dish_photo(dish, cat, ref_catalog, allow_static_fallback=True)
@@ -761,7 +765,7 @@ def _repair_menu_photos_once(db: Session) -> None:
                     continue
             # Re-match rider-imported menus against verified reference catalog
             if it.seller_id != 1 and ref_catalog and cur_photo:
-                parts = [p.strip() for p in it.name.split(" · ") if p.strip()]
+                parts = [p.strip() for p in it.name.split(" Â· ") if p.strip()]
                 cat = normalize_category_name(parts[0]) if len(parts) >= 2 else infer_category(it.name)
                 dish = parts[1] if len(parts) >= 2 else it.name
                 matched = match_dish_photo(dish, cat, ref_catalog)
@@ -808,6 +812,8 @@ def get_menu(db: Session = Depends(get_db)):
         # Hide riders who explicitly logged out (their menu stays saved in DB
         # and reappears immediately when they log back in).
         if avail_status == "logged_out":
+            continue
+        if (name or "").strip().lower().startswith("qa "):
             continue
         eff_cutoff_label, eff_cutoff_at = resolve_effective_cutoff(
             cutoff_label, cutoff_at, daily_cutoffs, now_utc
@@ -2323,7 +2329,7 @@ class DriverUnavailableInput(BaseModel):
 
 
 def _short_dish_label(raw_name: str) -> str:
-    parts = [p.strip() for p in raw_name.split(" · ") if p.strip()]
+    parts = [p.strip() for p in raw_name.split(" Â· ") if p.strip()]
     if len(parts) == 3:
         dish, portion = parts[1], parts[2]
         return dish if portion.lower() in ("single serving", "single", "standard") else f"{dish} ({portion})"
@@ -2405,9 +2411,9 @@ def report_driver_order_unavailable(
         removed_names = ", ".join(_short_dish_label(l.name) for l in removed_lines)
         custom_reason = (data.reason or "").strip()
         alert_msg = (
-            f"At hotel: {removed_names} finished — removed. New food total Rs. {new_total}."
+            f"At hotel: {removed_names} finished â€” removed. New food total Rs. {new_total}."
             if not custom_reason
-            else f"At hotel: {removed_names} finished ({custom_reason}) — removed. New food total Rs. {new_total}."
+            else f"At hotel: {removed_names} finished ({custom_reason}) â€” removed. New food total Rs. {new_total}."
         )
         push_title = f"Update on Order #{order.id}"
 

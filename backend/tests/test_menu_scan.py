@@ -25,7 +25,7 @@ class MenuScanTests(unittest.TestCase):
     def test_health_exposes_feature_readiness_booleans(self):
         payload = health()
         self.assertTrue(payload["success"])
-        self.assertEqual(payload["status"], "healthy")
+        self.assertEqual(payload["status"], "ok")
         features = payload.get("features")
         self.assertIsInstance(features, dict)
         for key in ("photo_scan", "email_otp", "fcm_push"):

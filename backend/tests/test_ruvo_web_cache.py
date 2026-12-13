@@ -1,6 +1,7 @@
 import unittest
 
 from app.api.ruvo_web import rewrite_bootstrap_js, rewrite_role_html
+from app.config import settings
 
 
 class RuvoWebCacheBustTests(unittest.TestCase):
@@ -22,7 +23,7 @@ class RuvoWebCacheBustTests(unittest.TestCase):
         self.assertIn("/app/version.json?t=", out)
         self.assertIn("addEventListener('online'", out)
         self.assertIn("visibilitychange", out)
-        self.assertIn('property="og:image" content="https://ruvo-staging.de.deplexo.com/app/icons/ruvo-order-512.png"', out)
+        self.assertIn(f'property="og:image" content="{settings.public_base_url}/app/icons/ruvo-order-512.png"', out)
         self.assertIn('property="og:image:width" content="512"', out)
 
     def test_role_html_customizes_og_tags_for_driver_id_and_escapes_html(self) -> None:
@@ -35,10 +36,10 @@ class RuvoWebCacheBustTests(unittest.TestCase):
             driver_name='Husny <"Fast">',
             dish_count=24,
         )
-        self.assertIn('property="og:url" content="https://ruvo-staging.de.deplexo.com/app/order/?driver_id=13"', out)
+        self.assertIn(f'property="og:url" content="{settings.public_base_url}/app/order/?driver_id=13"', out)
         self.assertIn("Husny &lt;&quot;Fast&quot;&gt; — Live Menu | RUVO Order", out)
         self.assertIn("Browse 24 available dishes from Husny &lt;&quot;Fast&quot;&gt;", out)
-        self.assertIn('property="og:image" content="https://ruvo-staging.de.deplexo.com/app/icons/ruvo-order-512.png"', out)
+        self.assertIn(f'property="og:image" content="{settings.public_base_url}/app/icons/ruvo-order-512.png"', out)
 
     def test_bootstrap_js_versions_main_dart_js(self) -> None:
         sample = '{"builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"},{}]}'

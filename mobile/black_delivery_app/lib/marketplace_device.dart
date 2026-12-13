@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'ruvo_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -31,15 +32,14 @@ Future<void> callRuvoPhone(BuildContext context, String phone) async {
   } on PlatformException {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not open dialer for ${_displayPhone(phone)}.'),
+        SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text('Could not open dialer for ${_displayPhone(phone)}.'),
         ),
       );
     }
   } on MissingPluginException {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Call ${_displayPhone(phone)} from your phone.')),
+        SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text('Call ${_displayPhone(phone)} from your phone.')),
       );
     }
   }
@@ -150,7 +150,7 @@ String buildRuvoWhatsAppMenuShareText(
   String? driverName,
   String? cutoffLabel,
   DateTime? cutoffAt,
-  String orderUrl = 'https://ruvo-staging.de.deplexo.com/app/order/',
+  String orderUrl = kRuvoDefaultOrderUrl,
 }) {
   final personalUrl = driverId != null
       ? Uri.parse(orderUrl).replace(queryParameters: {'driver_id': '$driverId'}).toString()
@@ -246,8 +246,7 @@ Future<void> shareRuvoTextOnWhatsApp(
     await Clipboard.setData(ClipboardData(text: text));
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('WhatsApp not found — menu message copied to clipboard!'),
+        const SnackBar(behavior: SnackBarBehavior.floating, duration: Duration(seconds: 2), content: Text('WhatsApp not found — menu message copied to clipboard!'),
         ),
       );
     }
@@ -255,8 +254,7 @@ Future<void> shareRuvoTextOnWhatsApp(
     await Clipboard.setData(ClipboardData(text: text));
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Menu message copied — paste it into WhatsApp!'),
+        const SnackBar(behavior: SnackBarBehavior.floating, duration: Duration(seconds: 2), content: Text('Menu message copied — paste it into WhatsApp!'),
         ),
       );
     }
@@ -287,16 +285,14 @@ Future<void> openRuvoWhatsApp(
   } on PlatformException {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not open WhatsApp for ${_displayPhone(phone)}.'),
+        SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text('Could not open WhatsApp for ${_displayPhone(phone)}.'),
         ),
       );
     }
   } on MissingPluginException {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Message ${_displayPhone(phone)} on WhatsApp.'),
+        SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text('Message ${_displayPhone(phone)} on WhatsApp.'),
         ),
       );
     }
@@ -644,7 +640,7 @@ class _UseCurrentPickupLocationState extends State<UseCurrentPickupLocation> {
     }
     if (mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+          .showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(message)));
     }
   }
 

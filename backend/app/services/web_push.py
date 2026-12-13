@@ -82,7 +82,7 @@ def _send(token: str, payload: str) -> None:
                 vapid_claims={
                     "sub": os.getenv(
                         "RUVO_WEB_PUSH_SUBJECT",
-                        settings.web_app_origin or "https://ruvo-staging.de.deplexo.com",
+                        settings.public_base_url,
                     )
                 },
                 ttl=120, timeout=3, headers={"Urgency": "high"}, requests_session=session,
