@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "https://ruvo-test.hostless.app/$1"
+    }
+  ]
+}
