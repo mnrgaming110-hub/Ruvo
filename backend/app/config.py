@@ -5,7 +5,7 @@ from pydantic import PositiveInt, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-DEFAULT_PUBLIC_BASE_URL = "https://ruvo-test.hostless.app"
+DEFAULT_PUBLIC_BASE_URL = "https://getruvo.vercel.app"
 
 
 class Settings(BaseSettings):

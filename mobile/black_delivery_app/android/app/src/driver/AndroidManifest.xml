@@ -8,7 +8,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="ruvo-test.hostless.app"
+                    android:host="getruvo.vercel.app"
                     android:pathPrefix="/app/rider" />
             </intent-filter>
         </activity>

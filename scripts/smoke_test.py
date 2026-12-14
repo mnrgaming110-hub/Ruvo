@@ -6,7 +6,7 @@ import sys
 import urllib.error
 import urllib.request
 
-BASE_URL = (sys.argv[1] if len(sys.argv) > 1 else "https://ruvo-test.hostless.app").rstrip("/")
+BASE_URL = (sys.argv[1] if len(sys.argv) > 1 else "https://getruvo.vercel.app").rstrip("/")
 HEADERS = {"User-Agent": "RUVO-SmokeTest/1.0", "Accept": "application/json"}
 
 

@@ -10168,7 +10168,7 @@ if(B.d.b8(a,"https://")||B.d.b8(a,"http://")||B.d.b8(a,"data:"))return A.hI(a,0,
 s=A.iF().gn6()==="localhost"||A.iF().gn6()==="127.0.0.1"
 r=B.d.b8(A.iF().geg(),"/app/")
 if(r)q=A.iF().gtU()
-else{r=s?"http://"+A.iF().gn6()+":8000":"https://ruvo-test.hostless.app"
+else{r=s?"http://"+A.iF().gn6()+":8000":"https://getruvo.vercel.app"
 q=r}return A.hI(B.d.ht(q,A.ba("/+$",!0,!1,!1),"")+a,0,null)},
 ih(a,b,c,d){return A.bBG(a,b,c,d)},
 bBG(c2,c3,c4,c5){var s=0,r=A.v(t.P),q,p=2,o=[],n,m,l,k,j,i,h,g,f,e,d,c,b,a,a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,c0,c1
@@ -10878,7 +10878,7 @@ f=!0}}if(!f)break;++g}d=A.b([],t.Y)
 for(b=h.length,r=0;r<h.length;h.length===b||(0,A.y)(h),++r){s=c.h(0,h[r])
 s.toString
 d.push(s)}return d},
-bzl(a1,a2,a3,a4,a5){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d="https://ruvo-test.hostless.app/app/order/",c="name",b=a4!=null?A.hI(d,0,null).UH(A.a4(["driver_id",A.i(a4)],t.N,t.z)).grN():d,a=J.mk(a1,new A.b3n()),a0=A.T(a,a.$ti.i("D.E"))
+bzl(a1,a2,a3,a4,a5){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d="https://getruvo.vercel.app/app/order/",c="name",b=a4!=null?A.hI(d,0,null).UH(A.a4(["driver_id",A.i(a4)],t.N,t.z)).grN():d,a=J.mk(a1,new A.b3n()),a0=A.T(a,a.$ti.i("D.E"))
 a=A.a5(a0).i("aP<1>")
 s=A.T(new A.aP(a0,new A.b3o(),a),a.i("D.E"))
 r=A.bhJ(s,4)

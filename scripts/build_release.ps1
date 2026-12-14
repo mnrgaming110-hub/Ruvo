@@ -1,5 +1,5 @@
 param(
-    [string]$ApiUrl = "https://ruvo-test.hostless.app",
+    [string]$ApiUrl = "https://getruvo.vercel.app",
     [string]$DeviceId = "",
     [switch]$SkipTests
 )

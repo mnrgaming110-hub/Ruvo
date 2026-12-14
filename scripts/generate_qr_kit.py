@@ -1,7 +1,7 @@
 """RUVO Offline-to-Online Marketing Kit Generator (A4 Counter Poster + 12 Parcel QR Stickers).
 
 Creates a self-contained, print-ready 2-page A4 HTML file for any RUVO rider's
-personal storefront link (`https://ruvo-test.hostless.app/app/order/?rider=<id>`):
+personal storefront link (`https://getruvo.vercel.app/app/order/?rider=<id>`):
   - Page 1: High-contrast A4 Shop / Hotel Counter Poster
   - Page 2: 12 Cut-Out Food Parcel QR Stickers (for 1 A4 sticker sheet)
 
@@ -22,7 +22,7 @@ import urllib.request
 from pathlib import Path
 
 
-DEFAULT_BASE_URL = "https://ruvo-test.hostless.app/app/order/"
+DEFAULT_BASE_URL = "https://getruvo.vercel.app/app/order/"
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
