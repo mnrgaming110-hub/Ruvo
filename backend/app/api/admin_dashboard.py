@@ -206,6 +206,8 @@ def admin_overview(
 
     rider_stats: dict[int, dict[str, int]] = defaultdict(
         lambda: {
+            "delivered_24h": 0,
+            "gmv_24h": 0,
             "delivered_7d": 0,
             "cancelled_7d": 0,
             "gmv_7d": 0,
@@ -247,6 +249,9 @@ def admin_overview(
             if is_delivered:
                 st["delivered_total"] += 1
                 st["gmv_total"] += order_total
+                if is_24h:
+                    st["delivered_24h"] += 1
+                    st["gmv_24h"] += order_total
                 if is_7d:
                     st["delivered_7d"] += 1
                     st["gmv_7d"] += order_total
@@ -278,6 +283,8 @@ def admin_overview(
             continue
         did = u["id"]
         st = rider_stats.get(did)
+        d24 = st["delivered_24h"] if st else 0
+        g24 = st["gmv_24h"] if st else 0
         d7 = st["delivered_7d"] if st else 0
         c7 = st["cancelled_7d"] if st else 0
         g7 = st["gmv_7d"] if st else 0
@@ -291,6 +298,9 @@ def admin_overview(
                 "name": u["full_name"],
                 "phone": u["phone"],
                 "is_active": u["is_active"],
+                "delivered_24h": d24,
+                "delivered_gmv_24h_rs": g24,
+                "commission_4pct_24h_rs": round(g24 * 0.04),
                 "delivered_7d": d7,
                 "cancelled_7d": c7,
                 "cancel_rate_7d_pct": cancel_rate,
@@ -592,13 +602,13 @@ function renderAll(d){
 
   // 4% COD Settlements per Rider
   const settlements = (d.rider_settlements||[]).filter(r=>match(r.name,r.phone,r.driver_id));
-  document.getElementById('tab-settlements').innerHTML = `<table><thead><tr><th>Rider</th><th>7d Delivered</th><th>7d Cancel %</th><th>7d Sales</th><th>7d 4% Due</th><th>All-Time 4%</th><th>Invoice</th></tr></thead><tbody>` +
+  document.getElementById('tab-settlements').innerHTML = `<table><thead><tr><th>Rider</th><th>Today (24h)</th><th>7d Delivered</th><th>7d Cancel %</th><th>7d Sales</th><th>7d 4% Due</th><th>All-Time 4%</th><th>Invoice</th></tr></thead><tbody>` +
     (settlements.length ? settlements.map(r=>{
       const msg = encodeURIComponent(`Hi ${r.name}, RUVO Weekly 4% COD Settlement:\\n- Delivered Orders (7d): ${r.delivered_7d}\\n- Delivered Sales: Rs. ${r.delivered_gmv_7d_rs}\\n- 4% Platform Fee Due: Rs. ${r.commission_4pct_7d_rs}\\nThank you for riding with RUVO!`);
       const invBtn = digits(r.phone) ? `<a class="btn btn-sm btn-green" style="text-decoration:none;display:inline-block" href="https://wa.me/${digits(r.phone)}?text=${msg}" target="_blank" rel="noopener">WhatsApp Invoice</a>` : '-';
       const flag = r.suspicious_cancel ? ` <span class="pill red">HIGH CANCEL</span>` : '';
-      return `<tr><td><b>${esc(r.name)}</b> (#${r.driver_id})<br><span style="color:var(--muted);font-size:11px">${esc(r.phone)}</span></td><td><b>${r.delivered_7d}</b></td><td>${r.cancel_rate_7d_pct}% (${r.cancelled_7d})${flag}</td><td>Rs. ${r.delivered_gmv_7d_rs.toLocaleString()}</td><td><b style="color:#4ce09b">Rs. ${r.commission_4pct_7d_rs.toLocaleString()}</b></td><td style="color:var(--muted)">Rs. ${r.commission_4pct_total_rs.toLocaleString()} (${r.delivered_total})</td><td>${invBtn}</td></tr>`;
-    }).join('') : '<tr><td colspan="7" style="color:var(--muted)">No riders yet.</td></tr>') + '</tbody></table>';
+      return `<tr><td><b>${esc(r.name)}</b> (#${r.driver_id})<br><span style="color:var(--muted);font-size:11px">${esc(r.phone)}</span></td><td><b>Rs. ${(r.delivered_gmv_24h_rs||0).toLocaleString()}</b><br><span style="color:var(--muted);font-size:11px">${r.delivered_24h||0} orders · 4%: Rs. ${r.commission_4pct_24h_rs||0}</span></td><td><b>${r.delivered_7d}</b></td><td>${r.cancel_rate_7d_pct}% (${r.cancelled_7d})${flag}</td><td>Rs. ${r.delivered_gmv_7d_rs.toLocaleString()}</td><td><b style="color:#4ce09b">Rs. ${r.commission_4pct_7d_rs.toLocaleString()}</b></td><td style="color:var(--muted)">Rs. ${r.commission_4pct_total_rs.toLocaleString()} (${r.delivered_total})</td><td>${invBtn}</td></tr>`;
+    }).join('') : '<tr><td colspan="8" style="color:var(--muted)">No riders yet.</td></tr>') + '</tbody></table>';
 
   // Users helper with 1-click Activate/Hide
   function renderUsers(list){

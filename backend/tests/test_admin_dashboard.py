@@ -105,6 +105,9 @@ class AdminDashboardTests(unittest.TestCase):
             self.assertEqual(body["top_dishes"][0]["name"], "Chicken Kotthu")
             self.assertEqual(len(body["daily_trend_14d"]), 14)
             self.assertEqual(body["rider_settlements"][0]["driver_id"], 2)
+            self.assertEqual(body["rider_settlements"][0]["delivered_24h"], 1)
+            self.assertEqual(body["rider_settlements"][0]["delivered_gmv_24h_rs"], 2000)
+            self.assertEqual(body["rider_settlements"][0]["commission_4pct_24h_rs"], 80)
             self.assertEqual(body["rider_settlements"][0]["commission_4pct_total_rs"], 80)
 
             # Toggle rider active -> False -> True
