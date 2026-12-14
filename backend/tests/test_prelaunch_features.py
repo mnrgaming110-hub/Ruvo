@@ -28,6 +28,7 @@ class PrelaunchGrowthFeaturesTests(unittest.TestCase):
         self.assertIn('property="og:image"', body)
         self.assertIn("/static/og-banner.png", body)
         self.assertIn('name="twitter:card" content="summary_large_image"', body)
+        self.assertIn('name="google-site-verification"', body)
         self.assertIn('"@type":"FAQPage"', body)
         self.assertIn("/app/order/", body)
         self.assertIn("/app/rider/", body)

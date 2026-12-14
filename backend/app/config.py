@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     web_app_origin: str = ""
     app_origin: str = ""
     ga_measurement_id: str = ""
+    google_site_verification: str = "dZ4Drzx_-KXcTI-Ra_lnKXDUqRbFqbaz22tcSbJbq3g"
     support_whatsapp: str = ""
     support_email: str = ""
     whatsapp_pilot_driver_id: int = 0

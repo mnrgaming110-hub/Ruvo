@@ -252,6 +252,12 @@ def render_landing_html() -> str:
     desc = "Browse real dish photos & live local rider menus. Order in 15 seconds with Cash on Delivery."
     ga4 = _ga4_snippet()
     beacon = _analytics_beacon_script("landing")
+    gsc_token = (settings.google_site_verification or os.getenv("GOOGLE_SITE_VERIFICATION", "")).strip()
+    gsc_meta = (
+        f'<meta name="google-site-verification" content="{html_escape.escape(gsc_token, quote=True)}">'
+        if gsc_token
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -260,6 +266,7 @@ def render_landing_html() -> str:
   <title>{title}</title>
   <meta name="description" content="{desc}">
   <meta name="theme-color" content="#ff6900">
+  {gsc_meta}
   <link rel="canonical" href="{origin}/">
   <link rel="icon" type="image/png" href="{origin}/app/icons/ruvo-order-192.png">
   <meta property="og:type" content="website">
