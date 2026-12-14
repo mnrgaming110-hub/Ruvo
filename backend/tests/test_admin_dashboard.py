@@ -103,6 +103,44 @@ class AdminDashboardTests(unittest.TestCase):
             self.assertEqual(body["kpis"]["commission_4pct_total_rs"], 80)
             self.assertEqual(body["recent_orders"][0]["customer_phone"], "94771112222")
             self.assertEqual(body["top_dishes"][0]["name"], "Chicken Kotthu")
+            self.assertEqual(len(body["daily_trend_14d"]), 14)
+            self.assertEqual(body["rider_settlements"][0]["driver_id"], 2)
+            self.assertEqual(body["rider_settlements"][0]["commission_4pct_total_rs"], 80)
+
+            # Toggle rider active -> False -> True
+            deact = self.client.post(
+                "/api/admin/users/2/active",
+                headers={"X-Admin-Key": "top-secret-key"},
+                json={"is_active": False},
+            )
+            self.assertEqual(deact.status_code, 200)
+            self.assertFalse(deact.json()["is_active"])
+
+            react = self.client.post(
+                "/api/admin/users/2/active",
+                headers={"X-Admin-Key": "top-secret-key"},
+                json={"is_active": True},
+            )
+            self.assertEqual(react.status_code, 200)
+            self.assertTrue(react.json()["is_active"])
+
+            # Cancel and reassign order
+            cancel = self.client.post(
+                "/api/admin/orders/100/action",
+                headers={"X-Admin-Key": "top-secret-key"},
+                json={"action": "cancel"},
+            )
+            self.assertEqual(cancel.status_code, 200)
+            self.assertEqual(cancel.json()["status"], "cancelled")
+
+            reassign = self.client.post(
+                "/api/admin/orders/100/action",
+                headers={"X-Admin-Key": "top-secret-key"},
+                json={"action": "reassign", "driver_id": 2},
+            )
+            self.assertEqual(reassign.status_code, 200)
+            self.assertEqual(reassign.json()["status"], "pending")
+            self.assertEqual(reassign.json()["driver_id"], 2)
 
 
 if __name__ == "__main__":
