@@ -193,16 +193,16 @@ if settings.app_env == "development":
 @app.get("/")
 def root(request: Request):
     accept = (request.headers.get("accept") or "").lower()
-    if "text/html" in accept and "application/json" not in accept.split(",")[0]:
-        return HTMLResponse(
-            render_landing_html(),
-            headers={"Cache-Control": "public, max-age=300"},
-        )
-    return {
-        "success": True,
-        "application": "RUVO",
-        "message": "RUVO backend is running.",
-    }
+    if "application/json" in accept and "text/html" not in accept:
+        return {
+            "success": True,
+            "application": "RUVO",
+            "message": "RUVO backend is running.",
+        }
+    return HTMLResponse(
+        render_landing_html(),
+        headers={"Cache-Control": "public, max-age=300"},
+    )
 
 
 @app.get("/health")
