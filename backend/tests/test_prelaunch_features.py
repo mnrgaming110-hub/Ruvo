@@ -69,6 +69,21 @@ class PrelaunchGrowthFeaturesTests(unittest.TestCase):
         self.assertEqual(terms.status_code, 200)
         self.assertIn("Terms of Service", terms.text)
 
+        assetlinks = self.client.get("/.well-known/assetlinks.json")
+        self.assertEqual(assetlinks.status_code, 200)
+        al_data = assetlinks.json()
+        self.assertIsInstance(al_data, list)
+        pkgs = {entry["target"]["package_name"] for entry in al_data}
+        self.assertEqual(
+            pkgs,
+            {
+                "com.blackdelivery.black_delivery_app.customer",
+                "com.blackdelivery.black_delivery_app.driver",
+            },
+        )
+        for entry in al_data:
+            self.assertTrue(entry["target"]["sha256_cert_fingerprints"])
+
     def test_otp_resend_is_90_seconds_and_menu_cache_headers(self) -> None:
         from app.config import settings
         from app.api.food import invalidate_menu_cache

@@ -1,4 +1,4 @@
-from app.models.analytics import AnalyticsEvent
+from app.models.analytics import AnalyticsEvent, ServerErrorEvent
 from app.models.auth_session import AuthSession
 from app.models.delivery import DeliveryRequest
 from app.models.device_token import DevicePushToken
@@ -19,6 +19,7 @@ from app.models.user_password import UserPassword
 
 __all__ = [
     "AnalyticsEvent",
+    "ServerErrorEvent",
     "AuthSession",
     "User",
     "OTPVerification",

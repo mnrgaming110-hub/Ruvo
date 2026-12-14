@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.staticfiles import StaticFiles
 
 from app.config import settings
-from app.database import engine, Base
+from app.database import Base, SessionLocal, engine
 
 from app.models import User, OTPVerification
 from app.api.analytics import router as analytics_router
@@ -157,6 +157,21 @@ def handle_sqlalchemy_error(_request: Request, exc: SQLAlchemyError):
 @app.exception_handler(Exception)
 def handle_unexpected_error(request: Request, exc: Exception):
     logger.exception("Unhandled error on %s %s: %s", request.method, request.url.path, type(exc).__name__)
+    try:
+        from app.models.analytics import ServerErrorEvent
+
+        with SessionLocal() as db:
+            db.add(
+                ServerErrorEvent(
+                    method=(request.method or "GET")[:12],
+                    path=(request.url.path or "/")[:160],
+                    error_type=type(exc).__name__[:80],
+                    status_code=500,
+                )
+            )
+            db.commit()
+    except Exception:
+        pass
     return JSONResponse(
         status_code=500,
         content={"success": False, "detail": "Server error. Please try again shortly."},

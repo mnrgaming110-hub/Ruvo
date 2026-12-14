@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.delivery import get_current_user, get_db
 from app.config import settings
-from app.models.analytics import AnalyticsEvent
+from app.models.analytics import AnalyticsEvent, ServerErrorEvent
 from app.models.user import User
 
 router = APIRouter(prefix="/api/analytics", tags=["Analytics"])
@@ -75,9 +75,26 @@ def analytics_summary(
         .group_by(AnalyticsEvent.event_name)
     ).all()
 
+    recent_errors = db.scalars(
+        select(ServerErrorEvent)
+        .where(ServerErrorEvent.created_at >= cutoff_24h)
+        .order_by(ServerErrorEvent.created_at.desc())
+        .limit(10)
+    ).all()
+
     return {
         "success": True,
         "last_24h": {name: int(cnt) for name, cnt in rows_24h},
         "last_7d": {name: int(cnt) for name, cnt in rows_7d},
+        "server_errors_24h": [
+            {
+                "method": e.method,
+                "path": e.path,
+                "error_type": e.error_type,
+                "status_code": e.status_code,
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+            }
+            for e in recent_errors
+        ],
         "ga4_enabled": bool(settings.ga_measurement_id.strip()),
     }

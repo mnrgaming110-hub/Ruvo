@@ -497,6 +497,33 @@ class RuvoWebFiles(StaticFiles):
 def mount_ruvo_web(app: FastAPI) -> None:
     build_ver = compute_web_build_version(WEB_ROOT)
 
+    @app.get("/.well-known/assetlinks.json", include_in_schema=False)
+    def android_asset_links():
+        raw = (
+            settings.android_app_sha256_fingerprints
+            or os.getenv("ANDROID_APP_SHA256_FINGERPRINTS", "")
+        )
+        fingerprints = [fp.strip().upper() for fp in raw.split(",") if fp.strip()]
+        packages = [
+            "com.blackdelivery.black_delivery_app.customer",
+            "com.blackdelivery.black_delivery_app.driver",
+        ]
+        payload = [
+            {
+                "relation": ["delegate_permission/common.handle_all_urls"],
+                "target": {
+                    "namespace": "android_app",
+                    "package_name": pkg,
+                    "sha256_cert_fingerprints": fingerprints,
+                },
+            }
+            for pkg in packages
+        ]
+        return JSONResponse(
+            payload,
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
     @app.get("/privacy", include_in_schema=False)
     def privacy_page():
         return HTMLResponse(

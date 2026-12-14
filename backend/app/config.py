@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     app_origin: str = ""
     ga_measurement_id: str = ""
     google_site_verification: str = "dZ4Drzx_-KXcTI-Ra_lnKXDUqRbFqbaz22tcSbJbq3g"
+    android_app_sha256_fingerprints: str = (
+        "41:7D:8C:73:B9:03:55:82:F6:A1:A6:B8:E9:3A:29:BD:A5:D0:4C:D2:29:E8:33:EE:D6:75:B9:D9:BF:0E:7E:3E"
+    )
     support_whatsapp: str = ""
     support_email: str = ""
     whatsapp_pilot_driver_id: int = 0
