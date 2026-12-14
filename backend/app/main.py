@@ -14,6 +14,7 @@ from app.config import settings
 from app.database import Base, SessionLocal, engine
 
 from app.models import User, OTPVerification
+from app.api.admin_dashboard import router as admin_router
 from app.api.analytics import router as analytics_router
 from app.api.auth import router as auth_router
 from app.api.availability import router as availability_router
@@ -177,6 +178,7 @@ def handle_unexpected_error(request: Request, exc: Exception):
         content={"success": False, "detail": "Server error. Please try again shortly."},
     )
 
+app.include_router(admin_router)
 app.include_router(analytics_router)
 app.include_router(auth_router)
 app.include_router(availability_router)

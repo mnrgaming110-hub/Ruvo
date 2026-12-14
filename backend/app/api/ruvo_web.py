@@ -553,6 +553,7 @@ def mount_ruvo_web(app: FastAPI) -> None:
             "User-agent: *\n"
             "Allow: /\n"
             "Disallow: /api/\n"
+            "Disallow: /admin\n"
             "Disallow: /health\n"
             f"Sitemap: {origin}/sitemap.xml\n"
         )

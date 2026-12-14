@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     )
     support_whatsapp: str = ""
     support_email: str = ""
+    admin_dashboard_key: SecretStr = SecretStr("")
     whatsapp_pilot_driver_id: int = 0
     whatsapp_pilot_origin: str = ""
     whatsapp_pilot_cutoff: time | None = None
