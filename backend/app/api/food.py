@@ -1309,11 +1309,14 @@ def import_driver_menu_text(
         raise HTTPException(403, "You have no assigned seller catalogs.")
     catalog = _db_photo_catalog(db)
     db.close()
-    parsed = parse_menu_text(data.text, catalog)
-    from app.services.menu_importer import detect_offer_header
+    parsed = parse_menu_text(data.text, catalog, allow_static_fallback=False)
+    from app.services.menu_importer import detect_offer_header, fallback_dish_photo
     from app.services.photo_search import fill_missing_photos_online
 
     fill_missing_photos_online(parsed)
+    for item in parsed:
+        if not item.get("photo"):
+            item["photo"] = fallback_dish_photo(item["dish"], item["category"])
     is_offer, offer_label = detect_offer_header(data.text)
     return {
         "success": True,

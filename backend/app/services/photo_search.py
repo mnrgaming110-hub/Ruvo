@@ -232,7 +232,7 @@ def search_food_photo_online(query: str) -> str:
     return _search_wikimedia(cleaned)
 
 
-def fill_missing_photos_online(items: list[dict], *, max_unique_queries: int = 16) -> None:
+def fill_missing_photos_online(items: list[dict], *, max_unique_queries: int = 32) -> None:
     """Resolve missing dish photos in parallel (mutates items in place)."""
     pending_queries: list[str] = []
     seen: set[str] = set()
@@ -248,11 +248,11 @@ def fill_missing_photos_online(items: list[dict], *, max_unique_queries: int = 1
     if not pending_queries:
         return
     resolved: dict[str, str] = {}
-    with ThreadPoolExecutor(max_workers=min(2, len(pending_queries))) as pool:
+    with ThreadPoolExecutor(max_workers=min(3, len(pending_queries))) as pool:
         futures = {pool.submit(search_food_photo_online, q): q for q in pending_queries}
         for fut, q in futures.items():
             try:
-                url = fut.result(timeout=8.0)
+                url = fut.result(timeout=6.0)
                 if url:
                     resolved[q] = url
             except Exception:

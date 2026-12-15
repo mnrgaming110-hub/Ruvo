@@ -625,6 +625,8 @@ def _extract_price(token: str) -> int | None:
 def parse_menu_text(
     raw_text: str,
     db_photo_catalog: Iterable[tuple[str, str]] = (),
+    *,
+    allow_static_fallback: bool = True,
 ) -> list[dict]:
     """Parse pasted menu text in any language/style into categorized items with matched photos."""
     results: list[dict] = []
@@ -747,7 +749,12 @@ def parse_menu_text(
                             "portion": portion,
                             "name": full_name,
                             "price": price,
-                            "photo": match_dish_photo(dish_clean, category, db_photo_catalog),
+                            "photo": match_dish_photo(
+    dish_clean,
+    category,
+    db_photo_catalog,
+    allow_static_fallback=allow_static_fallback,
+),
                         })
                         parsed_any = True
                 if parsed_any:
@@ -801,7 +808,12 @@ def parse_menu_text(
                 "portion": portion,
                 "name": full_name,
                 "price": price,
-                "photo": match_dish_photo(dish_clean, category, db_photo_catalog),
+                "photo": match_dish_photo(
+    dish_clean,
+    category,
+    db_photo_catalog,
+    allow_static_fallback=allow_static_fallback,
+),
             })
 
     return results[:250]
