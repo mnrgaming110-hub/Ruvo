@@ -263,7 +263,7 @@ def pickup_group(item: FoodItem) -> str:
 
 
 def preview_dinner(seller_name: str, name: str) -> dict:
-    parts = name.split(" Â· ")
+    parts = name.split(" \u00b7 ")
     if len(parts) != 3 or any(not part.strip() for part in parts):
         return {}
     category, dish, portion = parts
@@ -695,15 +695,15 @@ def _repair_menu_photos_once(db: Session) -> None:
             # Clean old junk announcement/header rows
             if it.price < 50 and (
                 "place your orders" in lower_name
-                or lower_name.endswith("Â· curries Â· single serving")
+                or lower_name.endswith("\u00b7 curries \u00b7 single serving")
             ):
                 it.available = False
                 db.add(DeletedFoodItem(item_id=it.id))
                 changed = True
                 continue
             # Clean miscategorized/numbered rider-imported items (idempotent)
-            if it.seller_id != 1 and " Â· " in it.name:
-                parts = [p.strip() for p in it.name.split(" Â· ")]
+            if it.seller_id != 1 and " \u00b7 " in it.name:
+                parts = [p.strip() for p in it.name.split(" \u00b7 ")]
                 if len(parts) == 3:
                     cat, dish, portion = parts
                     # Strip leading list numbers like "11. Pittu" -> "Pittu"
@@ -737,7 +737,7 @@ def _repair_menu_photos_once(db: Session) -> None:
                     # Fix Babath Curry Large -> Full
                     if "babath" in dish_l and portion_l == "large":
                         portion = "Full"
-                    new_name = f"{cat} Â· {dish} Â· {portion}"
+                    new_name = f"{cat} \u00b7 {dish} \u00b7 {portion}"
                     if new_name != it.name:
                         it.name = new_name
                         lower_name = it.name.lower()
@@ -755,7 +755,7 @@ def _repair_menu_photos_once(db: Session) -> None:
                 and "mylankanfoodjournal.com" in (cur_photo or "").lower()
             )
             if (not cur_photo or is_unreliable_photo_url(cur_photo) or mismatched_rotti_db):
-                parts = [p.strip() for p in it.name.split(" Â· ") if p.strip()]
+                parts = [p.strip() for p in it.name.split(" \u00b7 ") if p.strip()]
                 cat = normalize_category_name(parts[0]) if len(parts) >= 2 else infer_category(it.name)
                 dish = parts[1] if len(parts) >= 2 else it.name
                 healed = match_dish_photo(dish, cat, ref_catalog, allow_static_fallback=True)
@@ -766,7 +766,7 @@ def _repair_menu_photos_once(db: Session) -> None:
                     continue
             # Re-match rider-imported menus against verified reference catalog
             if it.seller_id != 1 and ref_catalog and cur_photo:
-                parts = [p.strip() for p in it.name.split(" Â· ") if p.strip()]
+                parts = [p.strip() for p in it.name.split(" \u00b7 ") if p.strip()]
                 cat = normalize_category_name(parts[0]) if len(parts) >= 2 else infer_category(it.name)
                 dish = parts[1] if len(parts) >= 2 else it.name
                 matched = match_dish_photo(dish, cat, ref_catalog)
@@ -2347,7 +2347,7 @@ class DriverUnavailableInput(BaseModel):
 
 
 def _short_dish_label(raw_name: str) -> str:
-    parts = [p.strip() for p in raw_name.split(" Â· ") if p.strip()]
+    parts = [p.strip() for p in raw_name.split(" \u00b7 ") if p.strip()]
     if len(parts) == 3:
         dish, portion = parts[1], parts[2]
         return dish if portion.lower() in ("single serving", "single", "standard") else f"{dish} ({portion})"

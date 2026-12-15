@@ -84,6 +84,24 @@ class PrelaunchGrowthFeaturesTests(unittest.TestCase):
         for entry in al_data:
             self.assertTrue(entry["target"]["sha256_cert_fingerprints"])
 
+    def test_preview_dinner_splits_unicode_middle_dot_cleanly(self) -> None:
+        from app.api.food import _short_dish_label, preview_dinner
+
+        p1 = preview_dinner("Husny", "Dolphin Kottu \u00b7 Beef Dolphin Kotthu \u00b7 Full")
+        self.assertEqual(p1["category"], "Dolphin Kottu")
+        self.assertEqual(p1["dish"], "Beef Dolphin Kotthu")
+        self.assertEqual(p1["portion"], "Full")
+
+        p2 = preview_dinner("Husny", "Hoppers \u00b7 Egg Hopper \u00b7 Standard")
+        self.assertEqual(p2["category"], "Hoppers")
+        self.assertEqual(p2["dish"], "Egg Hopper")
+        self.assertEqual(p2["portion"], "Standard")
+        self.assertEqual(_short_dish_label("Hoppers \u00b7 Egg Hopper \u00b7 Standard"), "Egg Hopper")
+        self.assertEqual(
+            _short_dish_label("Dolphin Kottu \u00b7 Beef Dolphin Kotthu \u00b7 Full"),
+            "Beef Dolphin Kotthu (Full)",
+        )
+
     def test_otp_resend_is_90_seconds_and_menu_cache_headers(self) -> None:
         from app.config import settings
         from app.api.food import invalidate_menu_cache
