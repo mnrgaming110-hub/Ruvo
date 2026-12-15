@@ -44,28 +44,37 @@ String _stripDishIndex(String text) =>
     text.replaceFirst(RegExp(r'^\d{1,3}\s*[\.\)]\s+'), '').trim();
 
 /// Formats stored menu names like `"Parotta and curry · 2 Parotta · Single serving"`,
-/// `"Kotthu · Chicken · Normal"`, or `"Pittu · 11. Pittu · Single serving"` into
-/// clean, unmistakable dish names: `"2 Parotta"`, `"Chicken Kotthu (Normal)"`, `"Pittu"`.
+/// `"Kotthu · Chicken · Normal"`, `"Dolphin Kottu · Dolphin Kottu · Beef · Full"`,
+/// or `"Pittu · 11. Pittu · Single serving"` into clean, unmistakable dish names:
+/// `"2 Parotta"`, `"Chicken Kotthu (Normal)"`, `"Beef Dolphin Kottu (Full)"`, `"Pittu"`.
 String cleanRuvoDishName(Object? rawName) {
   final raw = (rawName ?? '').toString().trim();
   if (raw.isEmpty) return '';
-  final parts = raw
-      .split(' · ')
+  final normalized = raw.replaceAll('Â·', '·');
+  final rawParts = normalized
+      .split(RegExp(r'\s*·\s*'))
       .map((p) => p.trim())
       .where((p) => p.isNotEmpty)
       .toList();
-  if (parts.length == 3) {
-    final category = parts[0];
-    var dish = _stripDishIndex(parts[1]);
+  // Deduplicate consecutive identical segments (e.g. "Hoppers · Hoppers · Egg Hopper")
+  final parts = <String>[];
+  for (final p in rawParts) {
+    if (parts.isEmpty || parts.last.toLowerCase() != p.toLowerCase()) {
+      parts.add(p);
+    }
+  }
+  const genericPortions = {'single serving', 'single', 'standard'};
+  while (parts.length > 1 && genericPortions.contains(parts.last.toLowerCase())) {
+    parts.removeLast();
+  }
+  if (parts.length >= 3) {
+    final category = parts.first;
+    final portion = parts.last;
+    var dish = _stripDishIndex(parts.sublist(1, parts.length - 1).join(' '));
     if (_bareDishModifiers.contains(dish.toLowerCase()) &&
         category.toLowerCase() != 'other food' &&
         category.toLowerCase() != 'bundy packs') {
       dish = '$dish $category';
-    }
-    final portion = parts[2];
-    final lower = portion.toLowerCase();
-    if (lower == 'single serving' || lower == 'single' || lower == 'standard') {
-      return dish;
     }
     return '$dish ($portion)';
   }
@@ -73,9 +82,6 @@ String cleanRuvoDishName(Object? rawName) {
     final first = _stripDishIndex(parts[0]);
     final second = _stripDishIndex(parts[1]);
     final lower = second.toLowerCase();
-    if (lower == 'single serving' || lower == 'single' || lower == 'standard') {
-      return first;
-    }
     if (const {
       'normal',
       'full',
@@ -85,16 +91,18 @@ String cleanRuvoDishName(Object? rawName) {
       'small',
       'family',
       'per person',
+      'per piece',
+      'combo',
     }.contains(lower)) {
       return '$first ($second)';
     }
-    if (_bareDishModifiers.contains(second.toLowerCase()) &&
+    if (_bareDishModifiers.contains(lower) &&
         first.toLowerCase() != 'other food') {
       return '$second $first';
     }
     return second;
   }
-  return _stripDishIndex(raw);
+  return _stripDishIndex(parts.isNotEmpty ? parts.first : raw);
 }
 
 ThemeData buildRuvoTheme() {
