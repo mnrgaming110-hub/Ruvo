@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+2084
+version: 1.0.0+2086
 
 environment:
   sdk: ^3.14.0
@@ -32,9 +32,7 @@ dependencies:
     sdk: flutter
   material_ui: ^1.1.0
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
+  # The following adds the Material Icons font to your application.
   http: ^1.6.0
   cached_network_image: ^4.0.7
   collection: ^1.19.1
@@ -74,10 +72,8 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   assets:
-    - assets/ruvo_sign_in_food.png
     - assets/ruvo_order_hero.jpg
     - assets/ruvo_rider_hero.jpg
-    - assets/ArchivoBlack-OFL.txt
   fonts:
     - family: Plus Jakarta Sans
       fonts:
