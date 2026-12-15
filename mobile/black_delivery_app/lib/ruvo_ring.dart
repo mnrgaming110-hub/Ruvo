@@ -105,7 +105,7 @@ class RuvoRing {
     if (dedupKey != null && dedupKey.isNotEmpty) {
       final now = DateTime.now();
       _recentTriggerKeys.removeWhere(
-        (_, ts) => now.difference(ts) > const Duration(seconds: 25),
+        (_, ts) => now.difference(ts) > const Duration(seconds: 90),
       );
       if (_recentTriggerKeys.containsKey(dedupKey)) return;
       _recentTriggerKeys[dedupKey] = now;

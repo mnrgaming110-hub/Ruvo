@@ -67,14 +67,19 @@ class RuvoRingService : Service() {
             channelId = RuvoRingEngine.RING_CHANNEL_ID,
             withStopRingAction = true,
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                RuvoRingEngine.RING_NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(RuvoRingEngine.RING_NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    RuvoRingEngine.RING_NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(RuvoRingEngine.RING_NOTIFICATION_ID, notification)
+            }
+        } catch (_: Exception) {
+            // Android 14+ background FGS restriction fallback: post OS-audible alert channel
+            RuvoRingEngine.showNotification(this, RuvoRingEngine.RING_NOTIFICATION_ID, title, body)
         }
 
         RuvoRingEngine.play(this, style, durationMs) {

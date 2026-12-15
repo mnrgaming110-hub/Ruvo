@@ -61,7 +61,7 @@ object RuvoRingEngine {
     fun shouldTrigger(dedupKey: String?): Boolean {
         if (dedupKey.isNullOrBlank()) return true
         val now = System.currentTimeMillis()
-        recentDedup.entries.removeIf { now - it.value > 25_000L }
+        recentDedup.entries.removeIf { now - it.value > 90_000L }
         val prev = recentDedup.putIfAbsent(dedupKey, now)
         return prev == null
     }
@@ -185,25 +185,26 @@ object RuvoRingEngine {
 
     private fun buildRingPatternPcm(style: String, sampleRate: Int): ShortArray {
         val cycleSamples = (sampleRate * 1.25).toInt()
-        val buf = ShortArray(cycleSamples)
+        val mix = DoubleArray(cycleSamples)
         fun addTone(freqHz: Double, startSec: Double, durSec: Double, wave: String, amp: Double) {
             val s0 = (startSec * sampleRate).toInt().coerceIn(0, cycleSamples)
             val s1 = ((startSec + durSec) * sampleRate).toInt().coerceIn(s0, cycleSamples)
+            val fadeIn = (sampleRate * 0.018).toInt().coerceAtLeast(1)
+            val fadeOut = (sampleRate * 0.025).toInt().coerceAtLeast(1)
             for (i in s0 until s1) {
                 val t = (i - s0).toDouble() / sampleRate
                 val env = when {
-                    i - s0 < 220 -> (i - s0) / 220.0
-                    s1 - i < 440 -> (s1 - i) / 440.0
+                    i - s0 < fadeIn -> 0.5 * (1.0 - kotlin.math.cos(PI * (i - s0) / fadeIn))
+                    s1 - i < fadeOut -> 0.5 * (1.0 - kotlin.math.cos(PI * (s1 - i) / fadeOut))
                     else -> 1.0
                 }
                 val phase = 2.0 * PI * freqHz * t
                 val raw = when (wave) {
-                    "square" -> if (sin(phase) >= 0.0) 1.0 else -1.0
+                    "soft_pulse" -> 0.72 * sin(phase) + 0.28 * sin(phase * 2.0)
                     "triangle" -> (2.0 / PI) * asin(sin(phase))
                     else -> sin(phase)
                 }
-                val sample = (buf[i] + (raw * env * amp * 30000.0)).toInt().coerceIn(-32767, 32767)
-                buf[i] = sample.toShort()
+                mix[i] += raw * env * amp
             }
         }
         when (style) {
@@ -214,8 +215,8 @@ object RuvoRingEngine {
             }
             "alarm_siren", "alarm" -> {
                 for (i in 0 until 3) {
-                    addTone(960.0, 0.02 + i * 0.28, 0.13, "square", 0.65)
-                    addTone(720.0, 0.16 + i * 0.28, 0.12, "square", 0.65)
+                    addTone(920.0, 0.02 + i * 0.28, 0.13, "soft_pulse", 0.78)
+                    addTone(680.0, 0.16 + i * 0.28, 0.12, "soft_pulse", 0.78)
                 }
             }
             "door_chime", "notification" -> {
@@ -225,10 +226,21 @@ object RuvoRingEngine {
             }
             else -> {
                 for (i in 0 until 4) {
-                    addTone(880.0, 0.02 + i * 0.19, 0.14, "triangle", 0.90)
-                    addTone(1174.7, 0.09 + i * 0.19, 0.12, "triangle", 0.82)
+                    addTone(880.0, 0.02 + i * 0.19, 0.14, "triangle", 0.65)
+                    addTone(1174.7, 0.09 + i * 0.19, 0.12, "triangle", 0.55)
                 }
             }
+        }
+        // Peak-normalize to 0.85 full-scale so overlapping tones NEVER clip or crackle
+        var peak = 0.0
+        for (v in mix) {
+            val a = kotlin.math.abs(v)
+            if (a > peak) peak = a
+        }
+        val scale = if (peak > 0.85) (0.85 * 32767.0) / peak else 27850.0
+        val buf = ShortArray(cycleSamples)
+        for (i in 0 until cycleSamples) {
+            buf[i] = (mix[i] * scale).toInt().coerceIn(-32767, 32767).toShort()
         }
         return buf
     }
@@ -271,8 +283,18 @@ object RuvoRingEngine {
                 try { if (wakeLock?.isHeld == true) wakeLock.release() } catch (_: Exception) {}
                 return@Thread
             }
+            // Pick an audible stream: prefer Ringtone volume, fall back to Alarm or Media
+            val ringVol = audioManager?.getStreamVolume(AudioManager.STREAM_RING) ?: 1
+            val alarmVol = audioManager?.getStreamVolume(AudioManager.STREAM_ALARM) ?: 1
+            val musicVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+            val (usage, legacyStream) = when {
+                ringVol > 0 -> AudioAttributes.USAGE_NOTIFICATION_RINGTONE to AudioManager.STREAM_RING
+                alarmVol > 0 -> AudioAttributes.USAGE_ALARM to AudioManager.STREAM_ALARM
+                musicVol > 0 -> AudioAttributes.USAGE_MEDIA to AudioManager.STREAM_MUSIC
+                else -> AudioAttributes.USAGE_ALARM to AudioManager.STREAM_ALARM
+            }
             val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setUsage(usage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             val fmt = AudioFormat.Builder()
@@ -300,7 +322,7 @@ object RuvoRingEngine {
                         @Suppress("DEPRECATION")
                         audioManager.requestAudioFocus(
                             null,
-                            AudioManager.STREAM_ALARM,
+                            legacyStream,
                             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
                         )
                     }

@@ -30,6 +30,8 @@ Future<void> main() async {
   PaintingBinding.instance.imageCache.maximumSize = 250;
   PaintingBinding.instance.imageCache.maximumSizeBytes = 120 << 20;
   await RuvoFirebase.initialize();
+  unawaited(RuvoRing.load('driver'));
+  unawaited(RuvoRing.load('customer'));
   runApp(const BlackDeliveryApp());
 }
 
