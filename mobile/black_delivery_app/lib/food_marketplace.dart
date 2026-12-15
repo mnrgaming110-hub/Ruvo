@@ -44,7 +44,7 @@ List<Map<String, dynamic>> _rows(Object? value) =>
     (value as List<dynamic>).cast<Map<String, dynamic>>();
 
 void _notice(BuildContext context, String message) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(message)));
 }
 
 class _DishPhoto extends StatelessWidget {
@@ -234,8 +234,7 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
     });
     if (removedCount > 0 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+        SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(
             'Cleared $removedCount cart item${removedCount == 1 ? '' : 's'} from previous rider.',
           ),
         ),
@@ -492,7 +491,13 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       );
       final items = _rows(response['items']);
       if (!mounted) return;
-      final drivers = _mergeLiveRiders(_rows(response['drivers'] ?? []));
+      final drivers = _mergeLiveRiders(
+        _rows(response['drivers'] ?? [])
+            .where(
+              (d) => !(d['name']?.toString().trim().toLowerCase().startsWith('qa ') ?? false),
+            )
+            .toList(),
+      );
       const equality = DeepCollectionEquality();
       if (silent &&
           !_failed &&
@@ -1172,8 +1177,7 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
       unawaited(RuvoFirebase.logEvent('ruvo_combo_direct_order'));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+        SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2), content: Text(
             createdId is int
                 ? 'Ordered "${combo.name}"! Order #$createdId sent.'
                 : 'Ordered "${combo.name}"!',
@@ -1674,7 +1678,7 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
                                               MainAxisAlignment.center,
                                           children: [
                                             const Text(
-                                              '⚡ 1-TAP COMBO',
+                                              '⚡ 1-TAP COMBO', maxLines: 1, overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 fontSize: 9,
                                                 fontWeight: FontWeight.w900,
@@ -1774,7 +1778,13 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
                     for (final seller in {
                       for (final item in _menu)
                         if (_selectedSellerIds!.contains(item['seller_id']))
-                          item['seller_name'] as String,
+                          ((item['seller_name'] as String) == 'RUVO Dinner Kitchen' &&
+                                  (_selectedDriver?['name'] as String?)
+                                          ?.trim()
+                                          .isNotEmpty ==
+                                      true)
+                              ? "${(_selectedDriver!['name'] as String).trim()}'s Menu"
+                              : item['seller_name'] as String,
                     })
                       Text(
                         seller,
@@ -2346,6 +2356,20 @@ class _FoodBuyerScreenState extends State<FoodBuyerScreen>
                           riderBadge: riderBadge,
                           riderOffline:
                               _blockedReasonForSeller(sellerId) != null,
+                          cartSummary: () {
+                            var count = 0;
+                            var total = 0;
+                            for (final m in _menu) {
+                              final q = _quantities[m['id']] ?? 0;
+                              if (q > 0) {
+                                count += q;
+                                total += ((m['price'] as num?)?.round() ?? 0) * q;
+                              }
+                            }
+                            return (count: count, total: total);
+                          },
+                          isGuest: _isGuest,
+                          onOpenCheckout: _checkout,
                         ),
                       );
                     },
@@ -2534,6 +2558,9 @@ class _StyleADishGridTile extends StatefulWidget {
     required this.changeQuantity,
     this.riderOffline = false,
     this.riderBadge,
+    this.cartSummary,
+    this.isGuest = false,
+    this.onOpenCheckout,
   });
 
   final _MenuDish dish;
@@ -2542,6 +2569,9 @@ class _StyleADishGridTile extends StatefulWidget {
   final void Function(int, int) changeQuantity;
   final bool riderOffline;
   final String? riderBadge;
+  final ({int count, int total}) Function()? cartSummary;
+  final bool isGuest;
+  final VoidCallback? onOpenCheckout;
 
   @override
   State<_StyleADishGridTile> createState() => _StyleADishGridTileState();
@@ -2597,9 +2627,14 @@ class _StyleADishGridTileState extends State<_StyleADishGridTile> {
             final curQty = widget.quantities[curId] ?? 0;
             final curPrice = (cur['price'] as num?)?.round() ?? 0;
             final curBlocked = widget.riderOffline || cur['available'] != true;
+            final summary = widget.cartSummary?.call() ??
+                (count: curQty, total: curPrice * curQty);
+            final showCheckoutCta =
+                !curBlocked && summary.count > 0 && widget.onOpenCheckout != null;
             return SafeArea(
+              top: false,
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2730,6 +2765,47 @@ class _StyleADishGridTileState extends State<_StyleADishGridTile> {
                           ),
                       ],
                     ),
+                    if (showCheckoutCta) ...[
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 50,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: RuvoColors.orange,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            widget.onOpenCheckout?.call();
+                          },
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.shopping_bag_rounded, size: 18),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  widget.isGuest
+                                      ? 'Sign in to Checkout · ${summary.count} · ${_price(summary.total)}'
+                                      : 'View Cart & Checkout · ${summary.count} · ${_price(summary.total)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(Icons.arrow_forward_rounded, size: 18),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -5785,6 +5861,20 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
                                                                         .muted,
                                                               ),
                                                         ),
+                                                        if (_formatOrderTime(order) case final String orderTime)
+                                                          Text(
+                                                            '? $orderTime',
+                                                            style:
+                                                                const TextStyle(
+                                                                  fontSize: 11,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  color:
+                                                                      RuvoColors
+                                                                          .muted,
+                                                                ),
+                                                          ),
                                                       ],
                                                     ),
                                                   ],
@@ -6068,6 +6158,23 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
     }
   }
 
+  String? _formatOrderTime(Map<String, dynamic> order) {
+    final raw = order['created_at'] ?? order['updated_at'] ?? order['ordered_at'];
+    if (raw is! String || raw.trim().isEmpty) return null;
+    final parsed = DateTime.tryParse(raw.trim())?.toLocal();
+    if (parsed == null) return null;
+    final hour24 = parsed.hour;
+    final period = hour24 >= 12 ? 'PM' : 'AM';
+    final hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
+    final minute = parsed.minute.toString().padLeft(2, '0');
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final monthLabel = months[parsed.month - 1];
+    return '${parsed.day} $monthLabel ? $hour12:$minute $period';
+  }
+
   Widget _customerActiveHeroCard(Map<String, dynamic> order) {
     final status = '${order['status']}';
     final statusLabel = switch (status) {
@@ -6159,6 +6266,15 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
                                       color: RuvoColors.muted,
                                     ),
                                   ),
+                                  if (_formatOrderTime(order) case final String orderTime)
+                                    Text(
+                                      '? $orderTime',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: RuvoColors.muted,
+                                      ),
+                                    ),
                                   if (driverName != null &&
                                       driverName.isNotEmpty)
                                     Text(
@@ -6426,6 +6542,15 @@ class _OrderListState extends State<_OrderList> with WidgetsBindingObserver {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
+                if (_formatOrderTime(order) case final String orderTime)
+                  Text(
+                    orderTime,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: RuvoColors.muted,
+                    ),
+                  ),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 9,

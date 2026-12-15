@@ -102,16 +102,22 @@ def _lookup_driver_preview(driver_id: int) -> tuple[str, int] | None:
                 DriverCatalogGrant.driver_id == driver_id
             )
             deleted_ids = select(DeletedFoodItem.item_id)
-            dish_count = int(
-                db.scalar(
-                    select(func.count(FoodItem.id)).where(
-                        FoodItem.seller_id.in_(seller_ids),
-                        FoodItem.available.is_(True),
-                        FoodItem.id.notin_(deleted_ids),
-                    )
+            item_names = db.scalars(
+                select(FoodItem.name).where(
+                    FoodItem.seller_id.in_(seller_ids),
+                    FoodItem.available.is_(True),
+                    FoodItem.id.notin_(deleted_ids),
                 )
-                or 0
-            )
+            ).all()
+            # Count distinct grouped dishes (not raw Normal/Full portion rows)
+            # so the WhatsApp OG preview matches the Rider app share message.
+            distinct_dishes: set[str] = set()
+            for raw_name in item_names:
+                parts = [p.strip() for p in (raw_name or "").split(" \u00b7 ") if p.strip()]
+                base = parts[1] if len(parts) >= 2 else (parts[0] if parts else "")
+                if base:
+                    distinct_dishes.add(base.lower())
+            dish_count = len(distinct_dishes)
             return driver.full_name.strip() or "RUVO Rider", dish_count
     except Exception:
         return None

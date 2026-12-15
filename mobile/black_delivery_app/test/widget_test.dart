@@ -1546,4 +1546,83 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'Dish Details sheet shows immediate Checkout CTA after adding item and shows rider menu heading on 360px phone',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var signInTriggered = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRuvoTheme(),
+          home: FoodBuyerScreen(
+            token: '',
+            initialDriverId: 5,
+            onSignInRequested: () => signInTriggered = true,
+            resolvePhotoPath: (p) => p,
+            locate: () async => const <String, Object?>{},
+            request: (path, {body, method, token}) async {
+              if (path == '/api/food/menu') {
+                return {
+                  'drivers': [
+                    {
+                      'id': 5,
+                      'name': 'Husny',
+                      'availability': 'available',
+                      'delivery_fee': 250,
+                      'seller_ids': [9],
+                    },
+                  ],
+                  'items': [
+                    {
+                      'id': 452,
+                      'seller_id': 9,
+                      'seller_name': 'RUVO Dinner Kitchen',
+                      'name': 'Parotta & Curry · 2 Parotta with Curry · Standard',
+                      'preview_dinner': true,
+                      'category': 'Parotta & Curry',
+                      'dish': '2 Parotta with Curry',
+                      'portion': 'Standard',
+                      'price': 120,
+                      'photo': '',
+                      'available': true,
+                      'sold': 1,
+                    },
+                  ],
+                };
+              }
+              return {'success': true};
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Shared rider link shows "Husny's Menu" instead of generic "RUVO Dinner Kitchen"
+      expect(find.text("Husny's Menu"), findsOneWidget);
+      expect(find.text('RUVO Dinner Kitchen'), findsNothing);
+
+      // Tap dish card to open Dish Details modal sheet
+      await tester.tap(find.text('2 Parotta with Curry'));
+      await tester.pumpAndSettle();
+
+      // Tap "Add to cart" inside Dish Details sheet
+      await tester.tap(find.text('Add to cart'));
+      await tester.pumpAndSettle();
+
+      // Checkout CTA appears immediately inside the sheet without needing to dismiss it
+      final checkoutCta = find.textContaining('Sign in to Checkout · 1');
+      expect(checkoutCta, findsOneWidget);
+      await tester.tap(checkoutCta);
+      await tester.pumpAndSettle();
+
+      expect(signInTriggered, isTrue);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }
